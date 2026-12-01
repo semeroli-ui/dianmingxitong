@@ -37,7 +37,12 @@
         </label>
         <button id="btn-reset-pool" class="btn ghost small">重置抽取池</button>
       </div>
-      <div id="draw-stage" class="draw-stage">点击下方按钮开始点名</div>
+      <div id="draw-stage" class="draw-stage">
+        <div id="sphere-viewport" class="sphere-viewport">
+          <div id="sphere-ball" class="sphere-ball"></div>
+        </div>
+        <div id="stage-hint" class="stage-hint">点击下方按钮开始点名</div>
+      </div>
       <div id="draw-result" class="draw-result hidden"></div>
       <button id="btn-draw" class="btn primary big">开始点名</button>
       <p id="pool-info" class="muted">待抽池：0 人</p>

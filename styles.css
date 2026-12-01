@@ -71,10 +71,42 @@ textarea {
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .muted { color: var(--muted); font-size: 14px; }
 .draw-stage {
-  min-height: 120px; display: flex; align-items: center; justify-content: center;
-  font-size: 44px; font-weight: 700; color: var(--accent-dark);
-  background: var(--accent-soft); border-radius: var(--radius);
-  margin-bottom: 16px; padding: 20px; text-align: center; letter-spacing: 2px;
+  position: relative; min-height: 300px;
+  display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 50% 42%, #eafaf9 0%, var(--accent-soft) 62%, #d3eae9 100%);
+  border-radius: var(--radius); margin-bottom: 16px; overflow: hidden;
+}
+.stage-hint {
+  position: absolute; font-size: 18px; font-weight: 700;
+  color: var(--accent-dark); letter-spacing: 2px; z-index: 3;
+}
+.sphere-viewport {
+  width: 340px; height: 300px; perspective: 900px;
+  display: flex; align-items: center; justify-content: center;
+}
+.sphere-ball {
+  position: relative; width: 0; height: 0;
+  transform-style: preserve-3d;
+}
+.sphere-name {
+  position: absolute; left: 0; top: 0;
+  transform-origin: 0 0;
+  transform-style: preserve-3d;
+  font-size: 17px; font-weight: 600; white-space: nowrap;
+  color: var(--accent-dark); background: rgba(255,255,255,0.92);
+  padding: 5px 14px; border-radius: 999px;
+  box-shadow: 0 2px 6px rgba(15,60,58,0.14);
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+.sphere-name.back { opacity: 0.25; filter: blur(0.6px); }
+.sphere-name.chosen {
+  background: var(--accent); color: #fff;
+  font-size: 22px; padding: 10px 26px;
+  box-shadow: 0 6px 18px rgba(15,139,141,0.4);
+}
+@media (max-width: 600px) {
+  .sphere-viewport { transform: scale(0.8); }
 }
 .draw-stage.rolling { color: var(--accent); animation: pulse 0.12s infinite alternate; }
 @keyframes pulse { from { opacity: 0.55; } to { opacity: 1; } }

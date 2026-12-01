@@ -92,6 +92,7 @@ $("btn-import").addEventListener("click", () => {
   });
   $("roster-input").value = "";
   save(); renderRoster(); renderPoints(); renderPoolInfo();
+  if (!rolling) { buildSphere(); idleSpin(); }
   toast(`导入完成，新增 ${added} 人`);
 });
 $("btn-add").addEventListener("click", () => {
@@ -101,6 +102,7 @@ $("btn-add").addEventListener("click", () => {
   state.roster.push({ name, points: 0 });
   $("single-name").value = "";
   save(); renderRoster(); renderPoints(); renderPoolInfo();
+  if (!rolling) { buildSphere(); idleSpin(); }
   toast("已添加 " + name);
 });
 $("btn-clear-roster").addEventListener("click", () => {
@@ -108,6 +110,7 @@ $("btn-clear-roster").addEventListener("click", () => {
   if (!confirm("确定清空全部名单和积分吗？")) return;
   state.roster = []; state.drawn = []; state.history = [];
   save(); renderRoster(); renderPoints(); renderPoolInfo(); renderHistory();
+  buildSphere(); idleSpin();
   toast("名单已清空");
 });
 
@@ -130,13 +133,104 @@ function renderHistory() {
   });
 }
 let rolling = false;
+
+/* ---------- 3D 姓名球 ---------- */
+const SPHERE_R = 128;          // 球体半径 px
+const TILT_X = -14;            // 整体俯视角
+let sphereItems = [];          // [{el, theta(绕Y角), phi(纬度)}]
+let ballAngle = 0;             // 球体当前绕 Y 角度
+let rafId = null;
+
+function fibonacciPoints(n) {
+  const pts = [];
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < n; i++) {
+    const y = 1 - (i / Math.max(n - 1, 1)) * 2;      // -1 ~ 1
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const theta = golden * i;                          // 绕 Y 角
+    pts.push({ theta: theta * 180 / Math.PI, phi: Math.asin(y) * 180 / Math.PI });
+  }
+  return pts;
+}
+
+function buildSphere() {
+  const ball = $("sphere-ball");
+  ball.innerHTML = "";
+  sphereItems = [];
+  const names = state.roster.map(s => s.name);
+  if (!names.length) return;
+  const pts = fibonacciPoints(names.length);
+  names.forEach((name, i) => {
+    const el = document.createElement("span");
+    el.className = "sphere-name";
+    el.textContent = name;
+    el.dataset.name = name;
+    const p = pts[i];
+    // 先居中锚点，再自转到经度、倾斜纬度，最后平移出半径
+    const tf = `translate(-50%, -50%) rotateY(${p.theta}deg) rotateX(${-p.phi}deg) translateZ(${SPHERE_R}px)`;
+    el.style.transform = tf;
+    ball.appendChild(el);
+    sphereItems.push({ el, theta: p.theta, phi: p.phi, baseTransform: tf });
+  });
+  applyBallTransform();
+}
+
+function applyBallTransform() {
+  const ball = $("sphere-ball");
+  const rad = ballAngle * Math.PI / 180;
+  ball.style.transform = `rotateX(${TILT_X}deg) rotateY(${ballAngle}deg)`;
+  sphereItems.forEach(item => {
+    // 名字世界朝向：sin/cos 判断前后景深
+    const world = ((item.theta + ballAngle) % 360 + 360) % 360;
+    const front = Math.cos(world * Math.PI / 180);   // 1 正前, -1 正后
+    item.el.classList.toggle("back", front < -0.15);
+    item.el.style.opacity = (0.35 + 0.65 * (front + 1) / 2).toFixed(2);
+    void rad;
+  });
+}
+
+/* 停在指定姓名正前方：ballAngle 最终 = -theta (mod 360) */
+function spinTo(name, duration, onDone) {
+  const item = sphereItems.find(x => x.el.dataset.name === name);
+  const targetMod = item ? ((-item.theta % 360) + 360) % 360 : 0;
+  const startAngle = ballAngle;
+  // 保证至少转 3 圈且方向一致地减速到 target
+  const delta = ((targetMod - (startAngle % 360)) % 360 + 360) % 360 + 1080;
+  const easeOut = t => 1 - Math.pow(1 - t, 3);   // cubic ease-out
+  const t0 = performance.now();
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduced) { ballAngle = startAngle + delta; applyBallTransform(); onDone(); return; }
+  function frame(now) {
+    const t = Math.min((now - t0) / duration, 1);
+    ballAngle = startAngle + delta * easeOut(t);
+    applyBallTransform();
+    if (t < 1) { rafId = requestAnimationFrame(frame); }
+    else { onDone(); }
+  }
+  rafId = requestAnimationFrame(frame);
+}
+
+/* 平时待机缓慢自转 */
+function idleSpin() {
+  cancelAnimationFrame(rafId);
+  let last = performance.now();
+  function frame(now) {
+    const dt = now - last; last = now;
+    ballAngle += dt * 0.02;   // 慢速自转 deg/ms
+    applyBallTransform();
+    rafId = requestAnimationFrame(frame);
+  }
+  rafId = requestAnimationFrame(frame);
+}
+function stopSpin() { cancelAnimationFrame(rafId); }
+
 $("btn-draw").addEventListener("click", () => {
   if (rolling) return;
   const p = pool();
   if (!state.roster.length) { toast("请先导入名单"); return; }
   if (!p.length) {
     state.drawn = [];
-    save(); renderPoolInfo();
+    save(); renderPoolInfo(); buildSphere(); idleSpin();
     toast("本轮已抽完全班，抽取池已重置");
     return;
   }
@@ -146,27 +240,42 @@ $("btn-draw").addEventListener("click", () => {
   $("btn-draw").disabled = true;
   $("draw-result").classList.add("hidden");
   $("quick-points").classList.add("hidden");
-  const stage = $("draw-stage");
-  stage.classList.add("rolling");
-  const names = state.roster.map(s => s.name);
-  const start = Date.now();
-  const timer = setInterval(() => {
-    stage.textContent = names[Math.floor(Math.random() * names.length)];
-  }, 70);
-  setTimeout(() => {
-    clearInterval(timer);
-    stage.classList.remove("rolling");
-    stage.classList.add("landed");
-    setTimeout(() => stage.classList.remove("landed"), 500);
-    stage.textContent = "🎉 " + picked.join("、");
-    state.drawn.push(...picked);
-    state.history.unshift(`${new Date().toLocaleTimeString()} → ${picked.join("、")}`);
-    if (state.history.length > 20) state.history.length = 20;
-    save(); renderPoolInfo(); renderHistory();
-    renderQuickPoints(picked);
-    rolling = false;
-    $("btn-draw").disabled = false;
-  }, 2000);
+  $("stage-hint").classList.add("hidden");
+  sphereItems.forEach(x => {
+    x.el.classList.remove("chosen");
+    x.el.textContent = x.el.dataset.name;
+    x.el.style.transform = x.baseTransform;
+  });
+  stopSpin();
+  // 高速快转阶段：0.9s 内快速转 2 圈
+  const fastStart = ballAngle;
+  const fastDur = 900;
+  const t0 = performance.now();
+  function fastFrame(now) {
+    const t = Math.min((now - t0) / fastDur, 1);
+    ballAngle = fastStart + 720 * t;
+    applyBallTransform();
+    if (t < 1) requestAnimationFrame(fastFrame);
+    else spinTo(picked[0], 1400, () => {
+      // 定格：高亮被抽中者
+      const chosen = sphereItems.find(x => x.el.dataset.name === picked[0]);
+      if (chosen) {
+        chosen.el.classList.add("chosen");
+        chosen.el.textContent = "🎉 " + picked[0];
+        // 反向抵消球体的 rotateY 与俯视角，使名字正对屏幕
+        chosen.el.style.transform =
+          `rotateY(${-ballAngle}deg) rotateX(${-TILT_X}deg) translateZ(90px) translate(-50%, -50%) scale(0.9)`;
+      }
+      state.drawn.push(...picked);
+      state.history.unshift(`${new Date().toLocaleTimeString()} → ${picked.join("、")}`);
+      if (state.history.length > 20) state.history.length = 20;
+      save(); renderPoolInfo(); renderHistory();
+      renderQuickPoints(picked);
+      rolling = false;
+      $("btn-draw").disabled = false;
+    });
+  }
+  requestAnimationFrame(fastFrame);
 });
 function renderQuickPoints(picked) {
   const box = $("quick-points");
@@ -270,4 +379,5 @@ $("btn-reset-points").addEventListener("click", () => {
 });
 
 /* ---------- 初始化 ---------- */
+buildSphere(); idleSpin();
 renderRoster(); renderPoints(); renderPoolInfo(); renderHistory();
