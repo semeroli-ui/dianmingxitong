@@ -1,28 +1,78 @@
 "use strict";
 
-/* ---------- 状态与持久化 ---------- */
+/* =====================================================
+ * 课堂助手 —— 云端版
+ * 云端模式：登录后通过 /api 读写 D1，跨设备同步
+ * 离线模式：API 不可用时，用 localStorage 演示（仅本机）
+ * ===================================================== */
+
+let rolling = false;
+const LS_KEY = "classroom-picker";
+const LS_SESSION = "classroom-picker-session"; // {token, username}
 const DEFAULT_ROSTER = ["示例-张三", "示例-李四", "示例-王五", "示例-赵六", "示例-钱七", "示例-孙八", "示例-周九", "示例-吴十"];
 const GROUP_COLORS = ["#0f8b8d", "#f4a340", "#5b8def", "#9b59b6", "#e0655f", "#2eae6f", "#8a6f4d", "#4d6d8a"];
 
 let state = {
-  roster: [],        // [{name, points}]
-  drawn: [],         // 本轮已点过
-  history: [],       // 最近 20 条
+  roster: [],        // [{id?, name, points}]
+  drawn: [],         // 本轮已点过（仅本机）
+  history: [],       // 点名记录（仅本机）
 };
 
-function load() {
+/* 云端会话与模式 */
+let session = null;        // {token, username}
+let mode = "local";        // "cloud" | "local"
+let currentClassId = null; // 云端当前班级
+
+function loadLocal() {
   try {
-    const raw = localStorage.getItem("classroom-picker");
-    if (raw) state = { ...state, ...JSON.parse(raw) };
-  } catch (e) { /* 忽略损坏数据 */ }
+    const raw = localStorage.getItem(LS_KEY);
+    if (raw) {
+      const d = JSON.parse(raw);
+      state.roster = d.roster || [];
+      state.drawn = d.drawn || [];
+      state.history = d.history || [];
+      return;
+    }
+  } catch (e) { /* 忽略 */ }
+  if (!localStorage.getItem(LS_KEY)) {
+    state.roster = DEFAULT_ROSTER.map(n => ({ name: n, points: 0 }));
+    saveLocal();
+  }
 }
-function save() {
-  localStorage.setItem("classroom-picker", JSON.stringify(state));
+function saveLocal() {
+  localStorage.setItem(LS_KEY, JSON.stringify({
+    roster: mode === "cloud" ? [] : state.roster,
+    drawn: state.drawn, history: state.history,
+  }));
 }
-if (!state.roster.length && !localStorage.getItem("classroom-picker")) {
-  state.roster = DEFAULT_ROSTER.map(n => ({ name: n, points: 0 }));
-  save();
+
+/* ---------- API 封装 ---------- */
+async function api(path, opts = {}) {
+  const headers = { "content-type": "application/json", ...(opts.headers || {}) };
+  if (session) headers["Authorization"] = "Bearer " + session.token;
+  const res = await fetch("/api/" + path, {
+    method: opts.method || "GET",
+    headers,
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401) { clearSession(); showAuth("登录已过期，请重新登录"); }
+    throw new Error(data.error || "请求失败");
+  }
+  return data;
 }
+
+function getSession() {
+  try { return JSON.parse(localStorage.getItem(LS_SESSION)) || null; }
+  catch (e) { return null; }
+}
+function setSession(s) {
+  session = s;
+  if (s) localStorage.setItem(LS_SESSION, JSON.stringify(s));
+  else localStorage.removeItem(LS_SESSION);
+}
+function clearSession() { setSession(null); session = null; }
 
 /* ---------- 工具 ---------- */
 const $ = id => document.getElementById(id);
@@ -42,15 +92,135 @@ function shuffle(arr) {
   return a;
 }
 
-/* ---------- 标签页 ---------- */
-document.querySelectorAll(".tab").forEach(tab => {
-  tab.addEventListener("click", () => {
-    document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
-    document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
-    tab.classList.add("active");
-    $("tab-" + tab.dataset.tab).classList.add("active");
-  });
+/* =====================================================
+ * 登录 / 注册
+ * ===================================================== */
+function showAuth(msg) {
+  $("auth-msg").textContent = msg || "";
+  $("auth-overlay").classList.remove("hidden");
+  $("header-user").classList.add("hidden");
+}
+function hideAuth() {
+  $("auth-overlay").classList.add("hidden");
+  $("auth-msg").textContent = "";
+}
+
+async function doAuth(kind) {
+  const btn = kind === "login" ? $("btn-login") : $("btn-register");
+  const username = $("auth-username").value.trim();
+  const password = $("auth-password").value;
+  if (!username || !password) { $("auth-msg").textContent = "请输入用户名和密码"; return; }
+  btn.disabled = true;
+  $("auth-msg").textContent = "";
+  try {
+    const data = await api(kind, { method: "POST", body: { username, password } });
+    setSession({ token: data.token, username: data.username });
+    await enterCloudMode();
+  } catch (e) {
+    $("auth-msg").textContent = e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+$("btn-login").addEventListener("click", () => doAuth("login"));
+$("btn-register").addEventListener("click", () => doAuth("register"));
+$("auth-password").addEventListener("keydown", e => {
+  if (e.key === "Enter") doAuth("login");
 });
+$("btn-offline").addEventListener("click", () => {
+  hideAuth();
+  enterLocalMode();
+  $("mode-banner").textContent = "离线演示模式：数据仅保存在本机浏览器，登录后可跨设备同步";
+  $("mode-banner").classList.remove("hidden");
+});
+$("btn-logout").addEventListener("click", async () => {
+  try { await api("logout", { method: "POST" }); } catch (e) { /* 忽略 */ }
+  clearSession();
+  location.reload();
+});
+
+/* =====================================================
+ * 模式切换与班级管理
+ * ===================================================== */
+async function enterCloudMode() {
+  mode = "cloud";
+  hideAuth();
+  $("header-user").classList.remove("hidden");
+  $("teacher-name").textContent = session.username;
+  $("mode-banner").classList.add("hidden");
+  await refreshClasses();
+}
+
+function enterLocalMode() {
+  mode = "local";
+  currentClassId = null;
+  $("header-user").classList.add("hidden");
+  loadLocal();
+  renderAll();
+}
+
+async function refreshClasses() {
+  const data = await api("classes");
+  const sel = $("class-select");
+  sel.innerHTML = "";
+  if (!data.classes.length) {
+    const name = prompt("还没有班级，请输入第一个班级名称（如：高一(1)班）：");
+    if (name && name.trim()) {
+      const c = await api("classes", { method: "POST", body: { name: name.trim() } });
+      data.classes.push(c);
+    } else {
+      sel.innerHTML = "<option>请新建班级</option>";
+      state.roster = [];
+      renderAll();
+      return;
+    }
+  }
+  data.classes.forEach(c => {
+    const opt = document.createElement("option");
+    opt.value = c.id;
+    opt.textContent = `${c.name}（${c.student_count}人）`;
+    sel.appendChild(opt);
+  });
+  // 记住上次选择的班级
+  const last = localStorage.getItem(LS_KEY + "-class");
+  if (last && data.classes.some(c => String(c.id) === last)) sel.value = last;
+  currentClassId = parseInt(sel.value, 10);
+  await loadCloudStudents();
+}
+
+async function loadCloudStudents() {
+  if (!currentClassId) return;
+  const data = await api(`classes/${currentClassId}/students`);
+  state.roster = data.students;
+  state.drawn = [];
+  saveLocal();
+  renderAll();
+}
+
+$("class-select").addEventListener("change", async e => {
+  currentClassId = parseInt(e.target.value, 10);
+  localStorage.setItem(LS_KEY + "-class", currentClassId);
+  await loadCloudStudents();
+  toast("已切换班级");
+});
+
+$("btn-new-class").addEventListener("click", async () => {
+  const name = prompt("请输入新班级名称（如：高一(2)班）：");
+  if (!name || !name.trim()) return;
+  try {
+    await api("classes", { method: "POST", body: { name: name.trim() } });
+    await refreshClasses();
+    toast("班级已创建");
+  } catch (e) { toast(e.message); }
+});
+
+/* =====================================================
+ * 渲染
+ * ===================================================== */
+function renderAll() {
+  buildSphere(); idleSpin();
+  renderRoster(); renderPoints(); renderPoolInfo(); renderHistory();
+}
 
 /* ---------- 名单管理 ---------- */
 function renderRoster() {
@@ -66,55 +236,82 @@ function renderRoster() {
     del.textContent = "×";
     del.title = "删除";
     del.setAttribute("aria-label", "删除 " + s.name);
-    del.addEventListener("click", () => {
-      state.roster.splice(i, 1);
-      state.drawn = state.drawn.filter(d => d !== s.name);
-      save(); renderRoster(); renderPoints(); renderPoolInfo();
-    });
+    del.addEventListener("click", () => removeStudent(i));
     chip.appendChild(del);
     list.appendChild(chip);
   });
 }
-$("btn-import").addEventListener("click", () => {
+
+async function removeStudent(i) {
+  const s = state.roster[i];
+  if (!s) return;
+  if (mode === "cloud") {
+    try {
+      await api(`classes/${currentClassId}/students/${s.id}`, { method: "DELETE" });
+      await loadCloudStudents();
+      toast("已删除 " + s.name);
+    } catch (e) { toast(e.message); }
+  } else {
+    state.roster.splice(i, 1);
+    state.drawn = state.drawn.filter(d => d !== s.name);
+    saveLocal(); renderAll();
+  }
+}
+
+$("btn-import").addEventListener("click", async () => {
   const lines = $("roster-input").value
     .split(/[\n,，\t]+/).map(s => s.trim()).filter(Boolean);
   if (!lines.length) { toast("请先输入姓名"); return; }
-  const existing = new Set(state.roster.map(s => s.name));
-  let added = 0;
-  lines.forEach(name => {
-    if (!existing.has(name)) {
-      // 兼容从 Excel 复制时保留已有积分
-      const old = state.roster.find(s => s.name === name);
-      state.roster.push({ name, points: old ? old.points : 0 });
-      existing.add(name);
-      added++;
-    }
-  });
-  $("roster-input").value = "";
-  save(); renderRoster(); renderPoints(); renderPoolInfo();
-  if (!rolling) { buildSphere(); idleSpin(); }
-  toast(`导入完成，新增 ${added} 人`);
-});
-$("btn-add").addEventListener("click", () => {
-  const name = $("single-name").value.trim();
-  if (!name) { toast("请输入姓名"); return; }
-  if (state.roster.some(s => s.name === name)) { toast("该姓名已存在"); return; }
-  state.roster.push({ name, points: 0 });
-  $("single-name").value = "";
-  save(); renderRoster(); renderPoints(); renderPoolInfo();
-  if (!rolling) { buildSphere(); idleSpin(); }
-  toast("已添加 " + name);
-});
-$("btn-clear-roster").addEventListener("click", () => {
-  if (!state.roster.length) return;
-  if (!confirm("确定清空全部名单和积分吗？")) return;
-  state.roster = []; state.drawn = []; state.history = [];
-  save(); renderRoster(); renderPoints(); renderPoolInfo(); renderHistory();
-  buildSphere(); idleSpin();
-  toast("名单已清空");
+  if (mode === "cloud") {
+    try {
+      const r = await api(`classes/${currentClassId}/students`, { method: "POST", body: { names: lines } });
+      $("roster-input").value = "";
+      await loadCloudStudents();
+      await refreshClasses(); // 更新学生数显示
+      toast(`导入完成，新增 ${r.added} 人`);
+    } catch (e) { toast(e.message); }
+  } else {
+    const existing = new Set(state.roster.map(s => s.name));
+    let added = 0;
+    lines.forEach(name => {
+      if (!existing.has(name)) { state.roster.push({ name, points: 0 }); existing.add(name); added++; }
+    });
+    $("roster-input").value = "";
+    saveLocal(); renderAll();
+    toast(`导入完成，新增 ${added} 人`);
+  }
 });
 
-/* ---------- 随机点名 ---------- */
+$("btn-add").addEventListener("click", async () => {
+  const name = $("single-name").value.trim();
+  if (!name) { toast("请输入姓名"); return; }
+  $("roster-input").value = name;
+  $("single-name").value = "";
+  $("btn-import").click();
+});
+$("btn-clear-roster").addEventListener("click", async () => {
+  if (!state.roster.length) return;
+  if (!confirm("确定清空当前班级的全部名单吗？积分将一并清除。")) return;
+  if (mode === "cloud") {
+    try {
+      // 逐个删除（人数通常有限）；重置积分 + 全删合并处理
+      await Promise.all(state.roster.map(s =>
+        api(`classes/${currentClassId}/students/${s.id}`, { method: "DELETE" })
+      ));
+      await loadCloudStudents();
+      await refreshClasses();
+      toast("名单已清空");
+    } catch (e) { toast(e.message); }
+  } else {
+    state.roster = []; state.drawn = []; state.history = [];
+    saveLocal(); renderAll();
+    toast("名单已清空");
+  }
+});
+
+/* =====================================================
+ * 随机点名（3D 姓名球）
+ * ===================================================== */
 function pool() {
   const noRepeat = $("no-repeat").checked;
   return noRepeat ? state.roster.filter(s => !state.drawn.includes(s.name)) : state.roster.slice();
@@ -132,22 +329,20 @@ function renderHistory() {
     ul.appendChild(li);
   });
 }
-let rolling = false;
 
-/* ---------- 3D 姓名球 ---------- */
 const SPHERE_R = 128;          // 球体半径 px
 const TILT_X = -14;            // 整体俯视角
-let sphereItems = [];          // [{el, theta(绕Y角), phi(纬度)}]
-let ballAngle = 0;             // 球体当前绕 Y 角度
+let sphereItems = [];
+let ballAngle = 0;
 let rafId = null;
 
 function fibonacciPoints(n) {
   const pts = [];
   const golden = Math.PI * (3 - Math.sqrt(5));
   for (let i = 0; i < n; i++) {
-    const y = 1 - (i / Math.max(n - 1, 1)) * 2;      // -1 ~ 1
+    const y = 1 - (i / Math.max(n - 1, 1)) * 2;
     const r = Math.sqrt(Math.max(0, 1 - y * y));
-    const theta = golden * i;                          // 绕 Y 角
+    const theta = golden * i;
     pts.push({ theta: theta * 180 / Math.PI, phi: Math.asin(y) * 180 / Math.PI });
   }
   return pts;
@@ -166,7 +361,6 @@ function buildSphere() {
     el.textContent = name;
     el.dataset.name = name;
     const p = pts[i];
-    // 先居中锚点，再自转到经度、倾斜纬度，最后平移出半径
     const tf = `translate(-50%, -50%) rotateY(${p.theta}deg) rotateX(${-p.phi}deg) translateZ(${SPHERE_R}px)`;
     el.style.transform = tf;
     ball.appendChild(el);
@@ -177,46 +371,41 @@ function buildSphere() {
 
 function applyBallTransform() {
   const ball = $("sphere-ball");
-  const rad = ballAngle * Math.PI / 180;
   ball.style.transform = `rotateX(${TILT_X}deg) rotateY(${ballAngle}deg)`;
   sphereItems.forEach(item => {
-    // 名字世界朝向：sin/cos 判断前后景深
     const world = ((item.theta + ballAngle) % 360 + 360) % 360;
-    const front = Math.cos(world * Math.PI / 180);   // 1 正前, -1 正后
+    const front = Math.cos(world * Math.PI / 180);
     item.el.classList.toggle("back", front < -0.15);
     item.el.style.opacity = (0.35 + 0.65 * (front + 1) / 2).toFixed(2);
-    void rad;
   });
 }
 
-/* 停在指定姓名正前方：ballAngle 最终 = -theta (mod 360) */
 function spinTo(name, duration, onDone) {
   const item = sphereItems.find(x => x.el.dataset.name === name);
   const targetMod = item ? ((-item.theta % 360) + 360) % 360 : 0;
   const startAngle = ballAngle;
-  // 保证至少转 3 圈且方向一致地减速到 target
   const delta = ((targetMod - (startAngle % 360)) % 360 + 360) % 360 + 1080;
-  const easeOut = t => 1 - Math.pow(1 - t, 3);   // cubic ease-out
+  const easeOut = t => 1 - Math.pow(1 - t, 3);
   const t0 = performance.now();
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reduced) { ballAngle = startAngle + delta; applyBallTransform(); onDone(); return; }
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    ballAngle = startAngle + delta; applyBallTransform(); onDone(); return;
+  }
   function frame(now) {
     const t = Math.min((now - t0) / duration, 1);
     ballAngle = startAngle + delta * easeOut(t);
     applyBallTransform();
-    if (t < 1) { rafId = requestAnimationFrame(frame); }
-    else { onDone(); }
+    if (t < 1) rafId = requestAnimationFrame(frame);
+    else onDone();
   }
   rafId = requestAnimationFrame(frame);
 }
 
-/* 平时待机缓慢自转 */
 function idleSpin() {
   cancelAnimationFrame(rafId);
   let last = performance.now();
   function frame(now) {
     const dt = now - last; last = now;
-    ballAngle += dt * 0.02;   // 慢速自转 deg/ms
+    ballAngle += dt * 0.02;
     applyBallTransform();
     rafId = requestAnimationFrame(frame);
   }
@@ -230,7 +419,7 @@ $("btn-draw").addEventListener("click", () => {
   if (!state.roster.length) { toast("请先导入名单"); return; }
   if (!p.length) {
     state.drawn = [];
-    save(); renderPoolInfo(); buildSphere(); idleSpin();
+    saveLocal(); renderPoolInfo(); buildSphere(); idleSpin();
     toast("本轮已抽完全班，抽取池已重置");
     return;
   }
@@ -247,7 +436,6 @@ $("btn-draw").addEventListener("click", () => {
     x.el.style.transform = x.baseTransform;
   });
   stopSpin();
-  // 高速快转阶段：0.9s 内快速转 2 圈
   const fastStart = ballAngle;
   const fastDur = 900;
   const t0 = performance.now();
@@ -257,19 +445,18 @@ $("btn-draw").addEventListener("click", () => {
     applyBallTransform();
     if (t < 1) requestAnimationFrame(fastFrame);
     else spinTo(picked[0], 1400, () => {
-      // 定格：高亮被抽中者
       const chosen = sphereItems.find(x => x.el.dataset.name === picked[0]);
       if (chosen) {
         chosen.el.classList.add("chosen");
         chosen.el.textContent = "🎉 " + picked[0];
-        // 反向抵消球体的 rotateY 与俯视角，使名字正对屏幕
         chosen.el.style.transform =
           `rotateY(${-ballAngle}deg) rotateX(${-TILT_X}deg) translateZ(90px) translate(-50%, -50%) scale(0.9)`;
       }
+      $("stage-hint").classList.add("hidden");
       state.drawn.push(...picked);
       state.history.unshift(`${new Date().toLocaleTimeString()} → ${picked.join("、")}`);
       if (state.history.length > 20) state.history.length = 20;
-      save(); renderPoolInfo(); renderHistory();
+      saveLocal(); renderPoolInfo(); renderHistory();
       renderQuickPoints(picked);
       rolling = false;
       $("btn-draw").disabled = false;
@@ -285,21 +472,20 @@ function renderQuickPoints(picked) {
     const btn = document.createElement("button");
     btn.className = "btn ghost small";
     btn.textContent = `${name} 回答正确 +2`;
-    btn.addEventListener("click", () => {
-      const s = state.roster.find(x => x.name === name);
-      if (s) { s.points += 2; save(); renderPoints(); renderRoster(); toast(`${name} +2 分`); }
-    });
+    btn.addEventListener("click", () => changePoints(name, 2));
     box.appendChild(btn);
   });
 }
-$("no-repeat").addEventListener("change", () => { renderPoolInfo(); save(); });
+$("no-repeat").addEventListener("change", () => { renderPoolInfo(); saveLocal(); });
 $("btn-reset-pool").addEventListener("click", () => {
   state.drawn = [];
-  save(); renderPoolInfo();
+  saveLocal(); renderPoolInfo();
   toast("抽取池已重置");
 });
 
-/* ---------- 随机分组 ---------- */
+/* =====================================================
+ * 随机分组
+ * ===================================================== */
 $("group-mode").addEventListener("change", () => {
   $("group-num-label").firstChild.textContent =
     $("group-mode").value === "by-count" ? "组数" : "每组人数";
@@ -341,7 +527,25 @@ $("btn-copy-groups").addEventListener("click", e => {
     .catch(() => toast("复制失败，请手动选择文本"));
 });
 
-/* ---------- 课堂积分 ---------- */
+/* =====================================================
+ * 课堂积分
+ * ===================================================== */
+async function changePoints(name, delta) {
+  const s = state.roster.find(x => x.name === name);
+  if (!s) return;
+  if (mode === "cloud") {
+    try {
+      const r = await api(`classes/${currentClassId}/students/${s.id}/points`, { method: "POST", body: { delta } });
+      s.points = r.points;
+      renderPoints(); renderRoster();
+      toast(`${name} ${delta > 0 ? "+" : ""}${delta} 分`);
+    } catch (e) { toast(e.message); }
+  } else {
+    s.points += delta;
+    saveLocal(); renderPoints(); renderRoster();
+  }
+}
+
 function renderPoints() {
   const box = $("leaderboard");
   if (!state.roster.length) {
@@ -361,23 +565,54 @@ function renderPoints() {
       const b = document.createElement("button");
       b.className = "btn small " + (d > 0 ? "ghost" : "danger");
       b.textContent = label;
-      b.addEventListener("click", () => {
-        s.points += d;
-        save(); renderPoints(); renderRoster();
-      });
+      b.addEventListener("click", () => changePoints(s.name, d));
       row.appendChild(b);
     });
     box.appendChild(row);
   });
 }
-$("btn-reset-points").addEventListener("click", () => {
+$("btn-reset-points").addEventListener("click", async () => {
   if (!state.roster.length) return;
-  if (!confirm("确定将所有学生的积分清零吗？")) return;
-  state.roster.forEach(s => s.points = 0);
-  save(); renderPoints(); renderRoster();
-  toast("积分已重置");
+  if (!confirm("确定将当前班级所有学生的积分清零吗？")) return;
+  if (mode === "cloud") {
+    try {
+      await api(`classes/${currentClassId}/points/reset`, { method: "POST" });
+      state.roster.forEach(s => s.points = 0);
+      renderPoints(); renderRoster();
+      toast("积分已重置");
+    } catch (e) { toast(e.message); }
+  } else {
+    state.roster.forEach(s => s.points = 0);
+    saveLocal(); renderPoints(); renderRoster();
+    toast("积分已重置");
+  }
 });
 
-/* ---------- 初始化 ---------- */
-buildSphere(); idleSpin();
-renderRoster(); renderPoints(); renderPoolInfo(); renderHistory();
+/* =====================================================
+ * 初始化：探测云端 API → 决定模式
+ * ===================================================== */
+(async function init() {
+  loadLocal();
+  const saved = getSession();
+  try {
+    // 探测 API 是否可用（未登录时返回 401 也说明云端在线）
+    const res = await fetch("/api/classes", {
+      headers: saved ? { Authorization: "Bearer " + saved.token } : {},
+    });
+    if (res.status === 401 || res.ok) {
+      if (saved) {
+        session = saved;
+        await enterCloudMode();
+      } else {
+        showAuth();
+      }
+      return;
+    }
+    throw new Error("api unavailable");
+  } catch (e) {
+    // API 不可用（本地 file:// 打开等）→ 离线演示模式
+    enterLocalMode();
+    $("mode-banner").textContent = "离线演示模式：当前环境无后端服务，数据仅保存在本机。部署到 Cloudflare Pages 后登录即可同步。";
+    $("mode-banner").classList.remove("hidden");
+  }
+})();

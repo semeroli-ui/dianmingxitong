@@ -8,14 +8,39 @@
 </head>
 <body>
 <header class="topbar">
-  <h1>课堂助手</h1>
+  <div class="topbar-row">
+    <h1>课堂助手</h1>
+    <div id="header-user" class="header-user hidden">
+      <select id="class-select" title="选择班级"></select>
+      <button id="btn-new-class" class="btn ghost small">新建班级</button>
+      <span id="teacher-name" class="muted"></span>
+      <button id="btn-logout" class="btn ghost small">退出登录</button>
+    </div>
+  </div>
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="picker" role="tab">随机点名</button>
     <button class="tab" data-tab="grouping" role="tab">随机分组</button>
     <button class="tab" data-tab="points" role="tab">课堂积分</button>
     <button class="tab" data-tab="roster" role="tab">名单管理</button>
   </nav>
+  <div id="mode-banner" class="mode-banner hidden"></div>
 </header>
+
+<!-- 登录/注册遮罩 -->
+<div id="auth-overlay" class="auth-overlay hidden">
+  <div class="auth-card">
+    <h2>课堂助手</h2>
+    <p class="muted">登录后可跨设备保存班级名单与积分</p>
+    <input type="text" id="auth-username" class="text-input wide" placeholder="用户名" autocomplete="username">
+    <input type="password" id="auth-password" class="text-input wide" placeholder="密码（至少 6 位）" autocomplete="current-password">
+    <div class="auth-actions">
+      <button id="btn-login" class="btn primary">登录</button>
+      <button id="btn-register" class="btn ghost">注册新教师</button>
+    </div>
+    <p id="auth-msg" class="auth-msg"></p>
+    <button id="btn-offline" class="link-btn">暂不登录，先离线体验</button>
+  </div>
+</div>
 
 <main>
   <!-- 点名 -->

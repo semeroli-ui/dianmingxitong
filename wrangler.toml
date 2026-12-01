@@ -1,0 +1,8 @@
+name = "dianmingxitong"
+compatibility_date = "2025-03-01"
+pages_build_output_dir = "."
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dianming"
+database_id = "请在创建 D1 后替换为真实 ID"
