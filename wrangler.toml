@@ -5,4 +5,4 @@ pages_build_output_dir = "."
 [[d1_databases]]
 binding = "DB"
 database_name = "dianming"
-database_id = "请在创建 D1 后替换为真实 ID"
+database_id = "357cfd77-0d74-4a71-bf1e-83316105e6ef"
