@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>课堂随机点名与分组</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <h1>课堂助手</h1>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="picker" role="tab">随机点名</button>
+    <button class="tab" data-tab="grouping" role="tab">随机分组</button>
+    <button class="tab" data-tab="points" role="tab">课堂积分</button>
+    <button class="tab" data-tab="roster" role="tab">名单管理</button>
+  </nav>
+</header>
+
+<main>
+  <!-- 点名 -->
+  <section id="tab-picker" class="panel active" role="tabpanel">
+    <div class="card draw-card">
+      <div class="controls">
+        <label>抽取人数
+          <select id="draw-count">
+            <option value="1" selected>1 人</option>
+            <option value="2">2 人</option>
+            <option value="3">3 人</option>
+            <option value="4">4 人</option>
+            <option value="5">5 人</option>
+          </select>
+        </label>
+        <label class="switch-label">
+          <input type="checkbox" id="no-repeat" checked>
+          不重复抽取（抽完全班自动重置）
+        </label>
+        <button id="btn-reset-pool" class="btn ghost small">重置抽取池</button>
+      </div>
+      <div id="draw-stage" class="draw-stage">点击下方按钮开始点名</div>
+      <div id="draw-result" class="draw-result hidden"></div>
+      <button id="btn-draw" class="btn primary big">开始点名</button>
+      <p id="pool-info" class="muted">待抽池：0 人</p>
+      <div id="quick-points" class="quick-points hidden"></div>
+      <div class="history">
+        <h3>点名记录</h3>
+        <ul id="draw-history" class="history-list"></ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 分组 -->
+  <section id="tab-grouping" class="panel" role="tabpanel">
+    <div class="card">
+      <div class="controls">
+        <label>模式
+          <select id="group-mode">
+            <option value="by-count" selected>按组数分</option>
+            <option value="by-size">按每组人数</option>
+          </select>
+        </label>
+        <label id="group-num-label">组数
+          <input type="number" id="group-num" min="2" max="20" value="4">
+        </label>
+        <button id="btn-group" class="btn primary">开始分组</button>
+        <button id="btn-copy-groups" class="btn ghost hidden">复制分组结果</button>
+      </div>
+      <div id="group-result" class="group-result empty-hint">导入名单后即可随机分组</div>
+    </div>
+  </section>
+
+  <!-- 积分 -->
+  <section id="tab-points" class="panel" role="tabpanel">
+    <div class="card">
+      <div class="controls">
+        <h3 style="margin:0">积分排行榜</h3>
+        <button id="btn-reset-points" class="btn danger small">重置全部积分</button>
+      </div>
+      <div id="leaderboard" class="leaderboard empty-hint">暂无数据，请先导入名单</div>
+    </div>
+  </section>
+
+  <!-- 名单 -->
+  <section id="tab-roster" class="panel" role="tabpanel">
+    <div class="card">
+      <h3>批量导入</h3>
+      <p class="muted">在文本框中粘贴名单，每行一个姓名，支持从 Excel 直接复制粘贴。</p>
+      <textarea id="roster-input" rows="8" placeholder="张三&#10;李四&#10;王五"></textarea>
+      <div class="controls">
+        <button id="btn-import" class="btn primary">导入名单</button>
+        <button id="btn-add" class="btn ghost">添加单个姓名</button>
+        <input type="text" id="single-name" placeholder="输入姓名" class="text-input">
+        <button id="btn-clear-roster" class="btn danger small">清空名单</button>
+      </div>
+      <h3>当前名单（<span id="roster-count">0</span> 人）</h3>
+      <div id="roster-list" class="roster-list empty-hint">名单为空</div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>
