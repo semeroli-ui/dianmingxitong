@@ -20,7 +20,7 @@
 > 已经在线上运行的数据库**必须**在 Console 执行下面两段 SQL，否则对应功能会报 500 或 400：
 >
 > ```sql
-> -- v2：登录/注册限流表
+> /* v2：登录/注册限流表 */
 > CREATE TABLE IF NOT EXISTS login_attempts (
 >   key TEXT PRIMARY KEY,
 >   failures INTEGER NOT NULL DEFAULT 0,
@@ -28,13 +28,22 @@
 >   window_start INTEGER NOT NULL DEFAULT 0,
 >   updated_at INTEGER NOT NULL DEFAULT (unixepoch())
 > );
+> ```
 >
-> -- v3：管理员角色（管理后台依赖此字段）
+> ```sql
+> /* v3：管理员角色（管理后台依赖此字段） */
 > ALTER TABLE teachers ADD COLUMN role TEXT NOT NULL DEFAULT 'teacher';
 > ```
 >
-> `CREATE TABLE IF NOT EXISTS` 与 `ALTER TABLE ADD COLUMN` 都可以重复执行（重复 ALTER 会报
-> "duplicate column name"，忽略即可）。
+> **执行时的两个常见报错，都不是故障：**
+>
+> - `incomplete input: SQLITE_ERROR` —— D1 Console 有时会把多行 SQL 压成一行，
+>   行注释（两个连字符）会吞掉它后面直到行尾的所有内容，包括闭合括号。
+>   本项目 `schema.sql` 已全部改用块注释避免此问题；
+>   你自己写 SQL 时也别把行注释夹在一条语句中间。
+> - `duplicate column name: role` —— 说明字段已经加过了，忽略即可，继续下一步。
+>
+> 建议**逐条**执行（一次粘一条），比整段粘贴稳。
 > 顺序：**先升级数据库 → 后部署代码**，不要反过来。
 >
 > 即使忘了执行 ALTER，接口也不会挂：后端会自动降级为旧查询，只是管理后台无法授予角色，
@@ -61,14 +70,24 @@ Pages 项目 → **Settings → Bindings → Add**：
 
 ### 方式 A：数据库标记（推荐）
 
-执行完 `ALTER TABLE` 后，在 D1 Console 把某个账号设为管理员：
+执行完 `ALTER TABLE` 后，在 D1 Console 先看一眼有哪些账号：
+
+```sql
+SELECT id, username, role, datetime(created_at, 'unixepoch', 'localtime') AS created
+FROM teachers ORDER BY id;
+```
+
+再把某个账号设为管理员（用户名照抄上一步结果，注意前后不要带空格）：
 
 ```sql
 UPDATE teachers SET role = 'admin' WHERE username = '你的用户名';
 ```
 
-之后该账号登录课堂助手，顶栏会出现「管理后台」按钮，点进去即可管理全部注册用户。
-也可以进入后台后，通过「编辑 → 角色」把其他教师提升为管理员。
+执行完再跑一次上面那条 SELECT，确认 `role` 已经变成 `admin`。
+然后**刷新课堂助手页面**（不用退出重登，会话实时读取角色），顶栏就会出现「管理后台」按钮。
+
+> 想把管理员改回普通教师：`UPDATE teachers SET role = 'teacher' WHERE username = '...';`
+> 但注意别把最后一个管理员降级，否则没人能进后台了。
 
 ### 方式 B：环境变量（不改库）
 
