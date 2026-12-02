@@ -63,6 +63,29 @@
         <button id="btn-reset-pool" class="btn ghost small">重置抽取池</button>
       </div>
       <div id="draw-stage" class="draw-stage">
+        <!-- 深空背景层 -->
+        <canvas id="starfield" class="starfield"></canvas>
+        <div class="nebula nebula-a"></div>
+        <div class="nebula nebula-b"></div>
+        <div class="grid-floor"></div>
+        <!-- 能量核心与轨道环 -->
+        <div class="energy-core" aria-hidden="true">
+          <div class="core-halo"></div>
+          <div class="core-ring ring-1"></div>
+          <div class="core-ring ring-2"></div>
+          <div class="core-ring ring-3"></div>
+          <div class="core-orb"></div>
+          <div class="core-spark"></div>
+        </div>
+        <div id="shockwave" class="shockwave" aria-hidden="true">
+          <div class="shock-ring ring-a"></div>
+          <div class="shock-ring ring-b"></div>
+          <div class="shock-ring ring-c"></div>
+          <div class="shock-flash"></div>
+          <div class="shock-rays"></div>
+        </div>
+        <div class="scanline" aria-hidden="true"></div>
+        <!-- 姓名球 -->
         <div id="sphere-viewport" class="sphere-viewport">
           <div id="sphere-ball" class="sphere-ball"></div>
         </div>

@@ -437,6 +437,79 @@ function updateSphereR() {
   const vp = $("sphere-viewport");
   const w = vp.clientWidth || 680, h = vp.clientHeight || 440;
   sphereR = Math.max(110, Math.min(w, h) / 2 - 24);
+  // 让能量核心、轨道环跟着球体尺寸缩放
+  document.documentElement.style.setProperty("--sphere-r", sphereR + "px");
+}
+
+/* =====================================================
+ * 深空粒子场（canvas）
+ * ===================================================== */
+let particles = [];
+let particleRAF = null;
+let particleBoost = false;   // 点名中：粒子加速 + 拖拽尾迹
+function initStarfield() {
+  const cv = $("starfield");
+  if (!cv) return;
+  const ctx = cv.getContext("2d");
+  let w = 0, h = 0, dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resize() {
+    const stage = $("draw-stage");
+    w = stage.clientWidth; h = stage.clientHeight;
+    cv.width = w * dpr; cv.height = h * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // 粒子密度大幅提高：约每 3200px² 一颗，上限 260
+    const count = Math.min(260, Math.max(90, Math.floor(w * h / 3200)));
+    particles = Array.from({ length: count }, () => ({
+      x: Math.random() * w, y: Math.random() * h,
+      vx: (Math.random() - 0.5) * 0.42, vy: (Math.random() - 0.5) * 0.42,
+      r: Math.random() * 2.2 + 0.6,
+      hue: Math.random() < 0.25 ? 275 : (Math.random() < 0.5 ? 190 : 210),
+      tw: Math.random() * Math.PI * 2,
+    }));
+  }
+  resize();
+
+  function frame(t) {
+    ctx.clearRect(0, 0, w, h);
+    const speed = particleBoost ? 4.6 : 1;
+    const cx = w / 2, cy = h / 2;
+    for (const p of particles) {
+      p.x += p.vx * speed; p.y += p.vy * speed;
+      if (p.x < -8) p.x = w + 8; if (p.x > w + 8) p.x = -8;
+      if (p.y < -8) p.y = h + 8; if (p.y > h + 8) p.y = -8;
+      const twinkle = 0.55 + 0.45 * Math.sin(t * 0.002 + p.tw);
+      // 靠近中心的粒子更亮，形成向核心汇聚的感觉
+      const d = Math.hypot(p.x - cx, p.y - cy);
+      const near = Math.max(0, 1 - d / (Math.min(w, h) * 0.62));
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r * (particleBoost ? 1.5 : 1), 0, Math.PI * 2);
+      ctx.fillStyle = `hsla(${p.hue}, 100%, ${72 + near * 22}%, ${(0.35 + twinkle * 0.6) * (0.65 + near * 0.6)})`;
+      ctx.shadowBlur = particleBoost ? 18 : 10;
+      ctx.shadowColor = `hsla(${p.hue}, 100%, 70%, 0.9)`;
+      ctx.fill();
+    }
+    ctx.shadowBlur = 0;
+    particleRAF = requestAnimationFrame(frame);
+  }
+  particleRAF = requestAnimationFrame(frame);
+
+  // 窗口/全屏变化时重建粒子场
+  const ro = new ResizeObserver(() => resize());
+  ro.observe($("draw-stage"));
+}
+
+// 揭晓瞬间触发多层冲击波 + 舞台震动
+function fireShockwave() {
+  const sw = $("shockwave");
+  const stage = $("draw-stage");
+  if (!sw) return;
+  sw.classList.remove("fire");
+  stage.classList.remove("blast");
+  void sw.offsetWidth;   // 强制重排以重启动画
+  sw.classList.add("fire");
+  stage.classList.add("blast");
+  setTimeout(() => stage.classList.remove("blast"), 600);
 }
 
 function fibonacciPoints(n) {
@@ -532,14 +605,19 @@ function stopSpin() { cancelAnimationFrame(rafId); }
 /* ---------- 开始 / 停止 按钮状态切换 ---------- */
 function setDrawButton(state) {
   const btn = $("btn-draw");
+  const stage = $("draw-stage");
   if (state === "rolling") {
     btn.textContent = "停止点名";
     btn.className = "btn stop big";
     $("stage-hint").textContent = "点名中…点击「停止点名」揭晓结果";
+    stage.classList.add("rolling");
+    particleBoost = true;
   } else {
     btn.textContent = "开始点名";
     btn.className = "btn primary big";
     $("stage-hint").textContent = "点击下方按钮开始点名";
+    stage.classList.remove("rolling");
+    particleBoost = false;
   }
 }
 
@@ -636,6 +714,7 @@ $("btn-draw").addEventListener("click", () => {
   spinTo(picked[0], 1000, () => {
     // 所有被抽中的名字都突出显示，横向排开；未抽中的淡出
     revealPicked(picked);
+    fireShockwave();
     state.drawn.push(...picked);
     state.history.unshift(`${new Date().toLocaleTimeString()} → ${picked.join("、")}`);
     if (state.history.length > 20) state.history.length = 20;
@@ -789,6 +868,7 @@ $("btn-reset-points").addEventListener("click", async () => {
  * ===================================================== */
 (async function init() {
   loadLocal();
+  initStarfield();          // 启动深空粒子场
   const saved = getSession();
   try {
     // 探测 API 是否可用（未登录时返回 401 也说明云端在线）
