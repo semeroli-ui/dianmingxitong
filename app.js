@@ -6,7 +6,8 @@
  * 离线模式：API 不可用时，用 localStorage 演示（仅本机）
  * ===================================================== */
 
-let rolling = false;
+let rolling = false;        // 是否处于「点名中：球体持续自转，等待手动停止」
+let stopRequested = false;  // 是否已点击停止，用于让自转循环让位给定位动画
 const LS_KEY = "classroom-picker";
 const LS_SESSION = "classroom-picker-session"; // {token, username}
 const DEFAULT_ROSTER = ["示例-张三", "示例-李四", "示例-王五", "示例-赵六", "示例-钱七", "示例-孙八", "示例-周九", "示例-吴十"];
@@ -480,67 +481,134 @@ function idleSpin() {
   }
   rafId = requestAnimationFrame(frame);
 }
+// 点名中：持续快速自转，直到用户手动点「停止点名」
+function rollingSpin() {
+  cancelAnimationFrame(rafId);
+  stopRequested = false;
+  function frame() {
+    if (stopRequested) return;          // 收到停止信号立即让位给定位动画
+    ballAngle += 5.5;                   // 每帧转过的角度
+    applyBallTransform();
+    rafId = requestAnimationFrame(frame);
+  }
+  rafId = requestAnimationFrame(frame);
+}
 function stopSpin() { cancelAnimationFrame(rafId); }
 
+/* ---------- 开始 / 停止 按钮状态切换 ---------- */
+function setDrawButton(state) {
+  const btn = $("btn-draw");
+  if (state === "rolling") {
+    btn.textContent = "停止点名";
+    btn.className = "btn stop big";
+    $("stage-hint").textContent = "点名中…点击「停止点名」揭晓结果";
+  } else {
+    btn.textContent = "开始点名";
+    btn.className = "btn primary big";
+    $("stage-hint").textContent = "点击下方按钮开始点名";
+  }
+}
+
+/* ---------- 揭晓：所有抽中者都高亮，并在球体前方横向排开 ---------- */
+function revealPicked(picked) {
+  const vpW = $("sphere-viewport").clientWidth || 680;
+  const n = picked.length;
+  $("sphere-ball").classList.toggle("multi-picked", n > 1);
+  // 人数多或窗口窄时整体等比缩小，保证全部排得下
+  const s = Math.min(1, Math.max(0.45, (vpW - 40) / (n * 145)));
+  const spacing = 140;
+  sphereItems.forEach(item => {
+    const name = item.el.dataset.name;
+    const idx = picked.indexOf(name);
+    if (idx >= 0) {
+      item.el.classList.remove("back", "picked", "dimmed");
+      item.el.classList.add("chosen");
+      item.el.textContent = "🎉 " + name;
+      item.el.style.opacity = "1";
+      // translateX 放在最外层（屏幕坐标系），把标签横向排开；
+      // rotateY/rotateX 抵消球体旋转，让标签正对镜头
+      const offset = (idx - (n - 1) / 2) * spacing;
+      item.el.style.transform =
+        `scale(${s.toFixed(3)}) translateX(${offset}px) rotateY(${-ballAngle}deg) rotateX(${-TILT_X}deg) translateZ(${sphereR + 92}px) translate(-50%, -50%) scale(0.9)`;
+    } else {
+      item.el.classList.remove("chosen", "picked");
+      item.el.classList.add("dimmed");
+    }
+  });
+}
+
+/* ---------- 全屏 / 还原 球体窗口 ---------- */
+function toggleFullscreen() {
+  const stage = $("draw-stage");
+  const btn = $("btn-expand");
+  const isFull = stage.classList.toggle("fullscreen");
+  document.body.classList.toggle("stage-fullscreen", isFull);
+  btn.textContent = isFull ? "缩小窗口" : "放大到全屏";
+  // 切换前记住已揭晓的高亮名单（若正在点名则无需保留）
+  const highlighted = rolling ? null : sphereItems
+    .filter(x => x.el.classList.contains("chosen"))
+    .map(x => x.el.dataset.name.replace(/^🎉\s*/, ""));
+  // 布局变化后重新计算半径并重建球面，再恢复多人高亮
+  requestAnimationFrame(() => {
+    buildSphere();
+    if (highlighted && highlighted.length) revealPicked(highlighted);
+  });
+}
+$("btn-expand").addEventListener("click", toggleFullscreen);
+// ESC 退出全屏
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && $("draw-stage").classList.contains("fullscreen")) toggleFullscreen();
+});
+
 $("btn-draw").addEventListener("click", () => {
-  if (rolling) return;
-  const p = pool();
-  if (!state.roster.length) { toast("请先导入名单"); return; }
-  if (!p.length) {
-    state.drawn = [];
-    saveLocal(); renderPoolInfo(); buildSphere(); idleSpin();
-    toast("本轮已抽完全班，抽取池已重置");
+  /* ===== 第一次点击：开始点名，球体持续自转 ===== */
+  if (!rolling) {
+    const p = pool();
+    if (!state.roster.length) { toast("请先导入名单"); return; }
+    if (!p.length) {
+      state.drawn = [];
+      saveLocal(); renderPoolInfo(); buildSphere(); idleSpin();
+      toast("本轮已抽完全班，抽取池已重置");
+      return;
+    }
+    rolling = true;
+    $("draw-result").classList.add("hidden");
+    $("quick-points").classList.add("hidden");
+    $("sphere-ball").classList.remove("multi-picked");
+    sphereItems.forEach(x => {
+      x.el.classList.remove("chosen", "dimmed", "picked");
+      x.el.textContent = x.el.dataset.name;
+      x.el.style.transform = x.baseTransform;
+    });
+    setDrawButton("rolling");
+    rollingSpin();
     return;
   }
+
+  /* ===== 第二次点击：停止点名，选人并定位 ===== */
+  stopRequested = true;     // 让自转循环停下
+  rolling = false;
+  stopSpin();
+  setDrawButton("idle");
+
+  const p = pool();
   const count = Math.min(parseInt($("draw-count").value, 10), p.length);
   const picked = shuffle(p).slice(0, count).map(s => s.name);
-  rolling = true;
+  if (!picked.length) { idleSpin(); toast("抽取池已空"); return; }
+
   $("btn-draw").disabled = true;
-  $("draw-result").classList.add("hidden");
-  $("quick-points").classList.add("hidden");
   $("stage-hint").classList.add("hidden");
-  sphereItems.forEach(x => {
-    x.el.classList.remove("chosen", "dimmed");
-    x.el.textContent = x.el.dataset.name;
-    x.el.style.transform = x.baseTransform;
+  // 定位到第一位被抽中的名字，再揭晓
+  spinTo(picked[0], 1000, () => {
+    // 所有被抽中的名字都突出显示，横向排开；未抽中的淡出
+    revealPicked(picked);
+    state.drawn.push(...picked);
+    state.history.unshift(`${new Date().toLocaleTimeString()} → ${picked.join("、")}`);
+    if (state.history.length > 20) state.history.length = 20;
+    saveLocal(); renderPoolInfo(); renderHistory();
+    renderQuickPoints(picked);
+    $("btn-draw").disabled = false;
   });
-  stopSpin();
-  const fastStart = ballAngle;
-  const fastDur = 900;
-  const t0 = performance.now();
-  function fastFrame(now) {
-    const t = Math.min((now - t0) / fastDur, 1);
-    ballAngle = fastStart + 720 * t;
-    applyBallTransform();
-    if (t < 1) requestAnimationFrame(fastFrame);
-    else spinTo(picked[0], 1400, () => {
-      const chosen = sphereItems.find(x => x.el.dataset.name === picked[0]);
-      if (chosen) {
-        chosen.el.classList.add("chosen");
-        chosen.el.textContent = "🎉 " + picked[0];
-        // 高亮标签必须推到球面之外，否则会被球面上其他名字挡住
-        chosen.el.style.transform =
-          `rotateY(${-ballAngle}deg) rotateX(${-TILT_X}deg) translateZ(${sphereR + 92}px) translate(-50%, -50%) scale(0.9)`;
-      }
-      // 同时抽中多人时，其余被抽中的名字在球面上加标记；未抽中的淡出避让
-      sphereItems.forEach(item => {
-        if (picked.includes(item.el.dataset.name)) {
-          if (item !== chosen) item.el.classList.add("picked");
-        } else {
-          item.el.classList.add("dimmed");
-        }
-      });
-      $("stage-hint").classList.add("hidden");
-      state.drawn.push(...picked);
-      state.history.unshift(`${new Date().toLocaleTimeString()} → ${picked.join("、")}`);
-      if (state.history.length > 20) state.history.length = 20;
-      saveLocal(); renderPoolInfo(); renderHistory();
-      renderQuickPoints(picked);
-      rolling = false;
-      $("btn-draw").disabled = false;
-    });
-  }
-  requestAnimationFrame(fastFrame);
 });
 function renderQuickPoints(picked) {
   const box = $("quick-points");

@@ -80,6 +80,33 @@ textarea {
   position: absolute; font-size: 18px; font-weight: 700;
   color: var(--accent-dark); letter-spacing: 2px; z-index: 3;
 }
+.stage-expand {
+  position: absolute; top: 12px; right: 14px; z-index: 5;
+  font-size: 13px; padding: 6px 12px;
+  background: rgba(255,255,255,0.85);
+}
+/* 全屏模式：舞台铺满视口，球体窗口跟着占满 */
+.draw-stage.fullscreen {
+  position: fixed; inset: 0; z-index: 80;
+  min-height: 100vh; height: 100vh;
+  margin: 0; border-radius: 0;
+}
+.draw-stage.fullscreen .stage-expand { top: 18px; right: 22px; }
+.draw-stage.fullscreen .sphere-name { font-size: 22px; padding: 7px 18px; }
+.draw-stage.fullscreen .sphere-name.chosen { font-size: 30px; padding: 12px 34px; }
+.draw-stage.fullscreen .sphere-ball.multi-picked .sphere-name.chosen { font-size: 22px; padding: 10px 22px; }
+/* 点名进行中的按钮状态 */
+.btn.stop { background: var(--danger); color: #fff; }
+.btn.stop:hover { background: #c94541; }
+/* 全屏时把开始/停止按钮浮到舞台之上，否则会被 fixed 舞台盖住 */
+body.stage-fullscreen #btn-draw {
+  position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%);
+  z-index: 90; box-shadow: 0 8px 24px rgba(15,60,58,0.3);
+}
+body.stage-fullscreen #pool-info {
+  position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%);
+  z-index: 90; color: #0c6e70; font-weight: 600; margin: 0;
+}
 .sphere-viewport {
   position: absolute; inset: 0;
   perspective: 1200px;
@@ -114,6 +141,12 @@ textarea {
   background: var(--accent-soft); color: var(--accent-dark);
   font-weight: 700; opacity: 1 !important;
   box-shadow: 0 4px 12px rgba(15,139,141,0.3);
+}
+/* 多人同时抽中：高亮标签更紧凑，避免横向排开时互相挤压 */
+.sphere-ball.multi-picked .sphere-name.chosen {
+  font-size: 18px; padding: 8px 16px;
+  border-width: 2px;
+  box-shadow: 0 0 0 3px rgba(15,139,141,0.22), 0 8px 20px rgba(15,60,58,0.4);
 }
 @media (max-width: 600px) {
   .draw-stage { min-height: 420px; }
