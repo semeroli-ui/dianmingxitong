@@ -71,7 +71,7 @@ textarea {
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .muted { color: var(--muted); font-size: 14px; }
 .draw-stage {
-  position: relative; min-height: 300px;
+  position: relative; min-height: clamp(440px, 58vh, 720px);
   display: flex; align-items: center; justify-content: center;
   background: radial-gradient(circle at 50% 42%, #eafaf9 0%, var(--accent-soft) 62%, #d3eae9 100%);
   border-radius: var(--radius); margin-bottom: 16px; overflow: hidden;
@@ -81,7 +81,8 @@ textarea {
   color: var(--accent-dark); letter-spacing: 2px; z-index: 3;
 }
 .sphere-viewport {
-  width: 340px; height: 300px; perspective: 900px;
+  position: absolute; inset: 0;
+  perspective: 1200px;
   display: flex; align-items: center; justify-content: center;
 }
 .sphere-ball {
@@ -103,10 +104,21 @@ textarea {
 .sphere-name.chosen {
   background: var(--accent); color: #fff;
   font-size: 22px; padding: 10px 26px;
-  box-shadow: 0 6px 18px rgba(15,139,141,0.4);
+  z-index: 10;
+  border: 2px solid rgba(255,255,255,0.95);
+  box-shadow: 0 0 0 4px rgba(15,139,141,0.25), 0 10px 24px rgba(15,60,58,0.45);
+}
+/* 抽取结果揭晓后，被抽中的名字保持清晰，其余名字淡出避让 */
+.sphere-name.dimmed { opacity: 0.12 !important; filter: blur(0.6px); }
+.sphere-name.picked {
+  background: var(--accent-soft); color: var(--accent-dark);
+  font-weight: 700; opacity: 1 !important;
+  box-shadow: 0 4px 12px rgba(15,139,141,0.3);
 }
 @media (max-width: 600px) {
-  .sphere-viewport { transform: scale(0.8); }
+  .draw-stage { min-height: 420px; }
+  .sphere-name { font-size: 15px; padding: 4px 11px; }
+  .sphere-name.chosen { font-size: 19px; padding: 8px 20px; }
 }
 .draw-stage.rolling { color: var(--accent); animation: pulse 0.12s infinite alternate; }
 @keyframes pulse { from { opacity: 0.55; } to { opacity: 1; } }
@@ -119,8 +131,10 @@ textarea {
 }
 .quick-points { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-bottom: 16px; }
 .history { margin-top: 20px; }
+.history-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .history-list { list-style: none; color: var(--muted); font-size: 14px; }
 .history-list li { padding: 6px 4px; border-bottom: 1px dashed #d8e6e4; }
+.history-list li:first-child { color: var(--text); font-weight: 600; }
 .group-result { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 .group-result.empty-hint, .leaderboard.empty-hint, .roster-list.empty-hint {
   display: block; color: var(--muted); text-align: center; padding: 30px 0;

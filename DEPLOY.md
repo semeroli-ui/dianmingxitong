@@ -7,6 +7,22 @@
 在 Cloudflare 控制台：**Workers & Pages → D1 → Create Database**，名称填 `dianming`。
 创建后在数据库页面选择 **Console**，粘贴 `schema.sql` 的全部内容并执行。
 
+> **存量数据库升级（重要）**：本次安全加固新增了 `login_attempts` 限流表。
+> 已经在线上运行的数据库**必须**在 Console 再执行一次下面这段 SQL，否则登录/注册接口会报 500：
+>
+> ```sql
+> CREATE TABLE IF NOT EXISTS login_attempts (
+>   key TEXT PRIMARY KEY,
+>   failures INTEGER NOT NULL DEFAULT 0,
+>   locked_until INTEGER NOT NULL DEFAULT 0,
+>   window_start INTEGER NOT NULL DEFAULT 0,
+>   updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+> );
+> ```
+>
+> 全部建表语句都是 `IF NOT EXISTS`，所以直接重跑整个 `schema.sql` 也安全，不会丢失已有数据。
+> 执行完再部署新代码。顺序：**先建表 → 后部署**，不要反过来。
+
 ## 二、创建 Pages 项目并连接 GitHub
 
 1. 控制台 **Workers & Pages → Create → Pages → Connect to Git**，选择仓库 `semeroli-ui/dianmingxitong`。
@@ -44,6 +60,9 @@ npx wrangler pages dev .                                      # 启动本地服�
 
 ## 数据说明
 
-- 密码使用 PBKDF2-SHA256（10 万次迭代）加盐哈希存储；
-- 登录会话有效期 30 天；
-- 点名记录（"点名记录"列表）保存在浏览器本地，不跨设备同步。
+- 密码使用 PBKDF2-SHA256（10 万次迭代）加盐哈希存储，比较时用常量时间算法；
+- 登录会话有效期 **7 天**，登录成功时会顺手清理过期会话；
+- 登录连续失败 5 次锁定 15 分钟，注册同一 IP 每小时最多 10 次；
+- 点名记录（"点名记录"列表）保存在浏览器本地，不跨设备同步；
+- 姓名最多 20 字、单次导入最多 200 人、班级名最多 30 字；
+- 所有用户输入的姓名在页面渲染时都走 `textContent`，不会当作 HTML 执行。

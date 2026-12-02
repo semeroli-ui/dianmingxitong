@@ -72,7 +72,15 @@ function setSession(s) {
   if (s) localStorage.setItem(LS_SESSION, JSON.stringify(s));
   else localStorage.removeItem(LS_SESSION);
 }
-function clearSession() { setSession(null); session = null; }
+function clearSession() {
+  setSession(null);
+  session = null;
+  // 账号切换时清掉本机残留，避免上一位教师的点名记录串到新账号
+  localStorage.removeItem(LS_KEY);
+  localStorage.removeItem(LS_KEY + "-class");
+  state.drawn = [];
+  state.history = [];
+}
 
 /* ---------- 工具 ---------- */
 const $ = id => document.getElementById(id);
@@ -121,6 +129,8 @@ async function doAuth(kind) {
   const username = $("auth-username").value.trim();
   const password = $("auth-password").value;
   if (!username || !password) { $("auth-msg").textContent = "请输入用户名和密码"; return; }
+  if (username.length > 30) { $("auth-msg").textContent = "用户名最多 30 个字符"; return; }
+  if (password.length > 128) { $("auth-msg").textContent = "密码最多 128 位"; return; }
   btn.disabled = true;
   $("auth-msg").textContent = "";
   try {
@@ -177,6 +187,7 @@ async function refreshClasses() {
   if (!data.classes.length) {
     const name = prompt("还没有班级，请输入第一个班级名称（如：高一(1)班）：");
     if (name && name.trim()) {
+      if (name.trim().length > 30) { toast("班级名称最多 30 个字符"); return; }
       const c = await api("classes", { method: "POST", body: { name: name.trim() } });
       data.classes.push(c);
     } else {
@@ -195,29 +206,39 @@ async function refreshClasses() {
   // 记住上次选择的班级
   const last = localStorage.getItem(LS_KEY + "-class");
   if (last && data.classes.some(c => String(c.id) === last)) sel.value = last;
+  const prevClassId = currentClassId;
   currentClassId = parseInt(sel.value, 10);
-  await loadCloudStudents();
+  localStorage.setItem(LS_KEY + "-class", String(currentClassId));
+  // 只有真正切换班级才重置抽取池；同班内导入/删人保留本轮进度
+  await loadCloudStudents({ resetPool: prevClassId !== currentClassId });
 }
 
-async function loadCloudStudents() {
+async function loadCloudStudents({ resetPool = false } = {}) {
   if (!currentClassId) return;
   const data = await api(`classes/${currentClassId}/students`);
   state.roster = data.students;
-  state.drawn = [];
+  if (resetPool) {
+    state.drawn = [];
+  } else {
+    // 名单变动后只剔除已不在名单中的姓名，避免已删除学生残留在抽取池
+    const validNames = new Set(state.roster.map(s => s.name));
+    state.drawn = state.drawn.filter(name => validNames.has(name));
+  }
   saveLocal();
   renderAll();
 }
 
 $("class-select").addEventListener("change", async e => {
   currentClassId = parseInt(e.target.value, 10);
-  localStorage.setItem(LS_KEY + "-class", currentClassId);
-  await loadCloudStudents();
+  localStorage.setItem(LS_KEY + "-class", String(currentClassId));
+  await loadCloudStudents({ resetPool: true });
   toast("已切换班级");
 });
 
 $("btn-new-class").addEventListener("click", async () => {
   const name = prompt("请输入新班级名称（如：高一(2)班）：");
   if (!name || !name.trim()) return;
+  if (name.trim().length > 30) { toast("班级名称最多 30 个字符"); return; }
   try {
     await api("classes", { method: "POST", body: { name: name.trim() } });
     await refreshClasses();
@@ -242,7 +263,12 @@ function renderRoster() {
   state.roster.forEach((s, i) => {
     const chip = document.createElement("span");
     chip.className = "chip";
-    chip.innerHTML = `<span>${s.name}</span><span class="pts">${s.points}分</span>`;
+    const nameSpan = document.createElement("span");
+    nameSpan.textContent = s.name;
+    const ptsSpan = document.createElement("span");
+    ptsSpan.className = "pts";
+    ptsSpan.textContent = `${s.points}分`;
+    chip.append(nameSpan, ptsSpan);
     const del = document.createElement("button");
     del.textContent = "×";
     del.title = "删除";
@@ -273,6 +299,8 @@ $("btn-import").addEventListener("click", async () => {
   const lines = $("roster-input").value
     .split(/[\n,，\t]+/).map(s => s.trim()).filter(Boolean);
   if (!lines.length) { toast("请先输入姓名"); return; }
+  if (lines.length > 200) { toast("单次最多导入 200 人，请分批粘贴"); return; }
+  if (lines.some(n => n.length > 20)) { toast("姓名最多 20 个字符"); return; }
   if (mode === "cloud") {
     try {
       const r = await api(`classes/${currentClassId}/students`, { method: "POST", body: { names: lines } });
@@ -296,6 +324,7 @@ $("btn-import").addEventListener("click", async () => {
 $("btn-add").addEventListener("click", async () => {
   const name = $("single-name").value.trim();
   if (!name) { toast("请输入姓名"); return; }
+  if (name.length > 20) { toast("姓名最多 20 个字符"); return; }
   $("roster-input").value = name;
   $("single-name").value = "";
   $("btn-import").click();
@@ -305,10 +334,9 @@ $("btn-clear-roster").addEventListener("click", async () => {
   if (!confirm("确定清空当前班级的全部名单吗？积分将一并清除。")) return;
   if (mode === "cloud") {
     try {
-      // 逐个删除（人数通常有限）；重置积分 + 全删合并处理
-      await Promise.all(state.roster.map(s =>
-        api(`classes/${currentClassId}/students/${s.id}`, { method: "DELETE" })
-      ));
+      // 一次请求批量清空，避免几十上百个并发 DELETE
+      await api(`classes/${currentClassId}/students`, { method: "DELETE" });
+      state.drawn = [];
       await loadCloudStudents();
       await refreshClasses();
       toast("名单已清空");
@@ -331,21 +359,50 @@ function renderPoolInfo() {
   const p = pool();
   $("pool-info").textContent = `待抽池：${p.length} 人 / 共 ${state.roster.length} 人`;
 }
+let historyExpanded = false;
 function renderHistory() {
   const ul = $("draw-history");
-  ul.innerHTML = state.history.length ? "" : "<li>暂无记录</li>";
-  state.history.forEach(h => {
+  const btn = $("btn-history-toggle");
+  ul.innerHTML = "";
+  if (!state.history.length) {
+    const li = document.createElement("li");
+    li.textContent = "暂无记录";
+    ul.appendChild(li);
+    btn.classList.add("hidden");
+    return;
+  }
+  const shown = historyExpanded ? state.history : state.history.slice(0, 1);
+  shown.forEach(h => {
     const li = document.createElement("li");
     li.textContent = h;
     ul.appendChild(li);
   });
+  if (state.history.length > 1) {
+    btn.classList.remove("hidden");
+    btn.textContent = historyExpanded
+      ? `收起记录（共 ${state.history.length} 条）`
+      : `展开全部记录（共 ${state.history.length} 条）`;
+  } else {
+    btn.classList.add("hidden");
+  }
 }
+$("btn-history-toggle").addEventListener("click", () => {
+  historyExpanded = !historyExpanded;
+  renderHistory();
+});
 
-const SPHERE_R = 128;          // 球体半径 px
 const TILT_X = -14;            // 整体俯视角
+let sphereR = 128;             // 球体半径 px，按窗口尺寸自适应
 let sphereItems = [];
 let ballAngle = 0;
 let rafId = null;
+
+// 舞台变大后球体要跟着放大；留 24px 边距，避免姓名贴边被裁掉
+function updateSphereR() {
+  const vp = $("sphere-viewport");
+  const w = vp.clientWidth || 680, h = vp.clientHeight || 440;
+  sphereR = Math.max(110, Math.min(w, h) / 2 - 24);
+}
 
 function fibonacciPoints(n) {
   const pts = [];
@@ -365,6 +422,7 @@ function buildSphere() {
   sphereItems = [];
   const names = state.roster.map(s => s.name);
   if (!names.length) return;
+  updateSphereR();
   const pts = fibonacciPoints(names.length);
   names.forEach((name, i) => {
     const el = document.createElement("span");
@@ -372,7 +430,7 @@ function buildSphere() {
     el.textContent = name;
     el.dataset.name = name;
     const p = pts[i];
-    const tf = `translate(-50%, -50%) rotateY(${p.theta}deg) rotateX(${-p.phi}deg) translateZ(${SPHERE_R}px)`;
+    const tf = `translate(-50%, -50%) rotateY(${p.theta}deg) rotateX(${-p.phi}deg) translateZ(${sphereR}px)`;
     el.style.transform = tf;
     ball.appendChild(el);
     sphereItems.push({ el, theta: p.theta, phi: p.phi, baseTransform: tf });
@@ -442,7 +500,7 @@ $("btn-draw").addEventListener("click", () => {
   $("quick-points").classList.add("hidden");
   $("stage-hint").classList.add("hidden");
   sphereItems.forEach(x => {
-    x.el.classList.remove("chosen");
+    x.el.classList.remove("chosen", "dimmed");
     x.el.textContent = x.el.dataset.name;
     x.el.style.transform = x.baseTransform;
   });
@@ -460,9 +518,18 @@ $("btn-draw").addEventListener("click", () => {
       if (chosen) {
         chosen.el.classList.add("chosen");
         chosen.el.textContent = "🎉 " + picked[0];
+        // 高亮标签必须推到球面之外，否则会被球面上其他名字挡住
         chosen.el.style.transform =
-          `rotateY(${-ballAngle}deg) rotateX(${-TILT_X}deg) translateZ(90px) translate(-50%, -50%) scale(0.9)`;
+          `rotateY(${-ballAngle}deg) rotateX(${-TILT_X}deg) translateZ(${sphereR + 92}px) translate(-50%, -50%) scale(0.9)`;
       }
+      // 同时抽中多人时，其余被抽中的名字在球面上加标记；未抽中的淡出避让
+      sphereItems.forEach(item => {
+        if (picked.includes(item.el.dataset.name)) {
+          if (item !== chosen) item.el.classList.add("picked");
+        } else {
+          item.el.classList.add("dimmed");
+        }
+      });
       $("stage-hint").classList.add("hidden");
       state.drawn.push(...picked);
       state.history.unshift(`${new Date().toLocaleTimeString()} → ${picked.join("、")}`);
@@ -526,7 +593,15 @@ function renderGroups(groups) {
     const card = document.createElement("div");
     card.className = "group-card";
     card.style.background = GROUP_COLORS[i % GROUP_COLORS.length];
-    card.innerHTML = `<h4>第 ${i + 1} 组（${g.length} 人）</h4><ul>${g.map(n => `<li>${n}</li>`).join("")}</ul>`;
+    const heading = document.createElement("h4");
+    heading.textContent = `第 ${i + 1} 组（${g.length} 人）`;
+    const ul = document.createElement("ul");
+    g.forEach(name => {
+      const li = document.createElement("li");
+      li.textContent = name;
+      ul.appendChild(li);
+    });
+    card.append(heading, ul);
     box.appendChild(card);
   });
 }
@@ -570,8 +645,16 @@ function renderPoints() {
   sorted.forEach((s, i) => {
     const row = document.createElement("div");
     row.className = "score-row" + (i < 3 && s.points > 0 ? " top" + (i + 1) : "");
-    row.innerHTML = `<span class="rank">${i < 3 && s.points > 0 ? ["🥇", "🥈", "🥉"][i] : i + 1}</span>
-      <span class="name">${s.name}</span><span class="score">${s.points}</span>`;
+    const rank = document.createElement("span");
+    rank.className = "rank";
+    rank.textContent = i < 3 && s.points > 0 ? ["🥇", "🥈", "🥉"][i] : String(i + 1);
+    const nameSpan = document.createElement("span");
+    nameSpan.className = "name";
+    nameSpan.textContent = s.name;
+    const scoreSpan = document.createElement("span");
+    scoreSpan.className = "score";
+    scoreSpan.textContent = String(s.points);
+    row.append(rank, nameSpan, scoreSpan);
     [[+1, "+1"], [-1, "−1"], [+5, "+5"], [-5, "−5"]].forEach(([d, label]) => {
       const b = document.createElement("button");
       b.className = "btn small " + (d > 0 ? "ghost" : "danger");

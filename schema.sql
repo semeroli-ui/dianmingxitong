@@ -31,5 +31,15 @@ CREATE TABLE IF NOT EXISTS students (
   UNIQUE(class_id, name)
 );
 
+-- 登录/注册限流：key 形如 login:<ip>:<用户名> 或 reg:<ip>
+-- failures 在 window_start 起的时间窗内累计；locked_until 为锁定截止的 unix 秒
+CREATE TABLE IF NOT EXISTS login_attempts (
+  key TEXT PRIMARY KEY,
+  failures INTEGER NOT NULL DEFAULT 0,
+  locked_until INTEGER NOT NULL DEFAULT 0,
+  window_start INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+
 CREATE INDEX IF NOT EXISTS idx_classes_teacher ON classes(teacher_id);
 CREATE INDEX IF NOT EXISTS idx_students_class ON students(class_id);
