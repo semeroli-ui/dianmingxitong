@@ -68,6 +68,14 @@
           <input type="checkbox" id="no-repeat" checked>
           不重复抽取（抽完全班自动重置）
         </label>
+        <label>点名音乐
+          <select id="music-track" title="点名时的背景音乐">
+            <option value="rising">紧张推进</option>
+            <option value="electro">电子脉冲</option>
+            <option value="light">轻快跳跃</option>
+            <option value="off">关闭</option>
+          </select>
+        </label>
         <button id="btn-reset-pool" class="btn ghost small">重置抽取池</button>
       </div>
       <div id="draw-stage" class="draw-stage">
@@ -98,7 +106,23 @@
           <div id="sphere-ball" class="sphere-ball"></div>
         </div>
         <div id="stage-hint" class="stage-hint">点击下方按钮开始点名</div>
-        <button id="btn-expand" class="btn ghost small stage-expand" type="button">放大到全屏</button>
+        <div class="stage-tools">
+          <button id="btn-music" class="stage-tool" type="button" aria-pressed="true" title="点名音乐开关">
+            <svg class="ic-on" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+              <path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="6.5" cy="18" r="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/>
+              <circle cx="16.5" cy="16" r="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/>
+            </svg>
+            <svg class="ic-off" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+              <path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="6.5" cy="18" r="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/>
+              <circle cx="16.5" cy="16" r="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/>
+              <path d="M3 3l18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+            <span id="music-state">音乐</span>
+          </button>
+          <button id="btn-expand" class="stage-tool" type="button">放大到全屏</button>
+        </div>
       </div>
       <div id="draw-result" class="draw-result hidden"></div>
       <button id="btn-draw" class="btn primary big" type="button">开始点名</button>
@@ -162,6 +186,10 @@
       </div>
       <h3>当前名单（<span id="roster-count">0</span> 人）</h3>
       <div id="roster-list" class="roster-list empty-hint">名单为空</div>
+      <p class="muted" style="font-size:11.5px;opacity:.62;margin:22px 0 0;line-height:1.7">
+        点名音乐：<a href="https://incompetech.com" target="_blank" rel="noopener noreferrer" style="color:inherit">Kevin MacLeod</a>
+        （incompetech.com），Licensed under CC BY 4.0
+      </p>
     </div>
   </section>
 </main>

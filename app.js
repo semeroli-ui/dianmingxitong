@@ -622,6 +622,182 @@ function rollingSpin() {
 }
 function stopSpin() { cancelAnimationFrame(rafId); }
 
+/* =====================================================
+ * 点名音乐
+ * 曲目：Kevin MacLeod (incompetech.com)，CC BY 4.0
+ * 已用 tools/trim-mp3.mjs 截成 20 秒循环片段，与站点同域加载（不走外链，避免跨境 CDN 慢/失效）
+ * ===================================================== */
+const MUSIC_TRACKS = {
+  rising:  { name: "紧张推进", src: "audio/roll-rising-game.mp3" },
+  electro: { name: "电子脉冲", src: "audio/roll-electro-sketch.mp3" },
+  light:   { name: "轻快跳跃", src: "audio/roll-fluffing-duck.mp3" },
+};
+const LS_MUSIC = "classroom-picker-music";
+const MUSIC_VOL = 0.45;
+
+let bgmChoice = localStorage.getItem(LS_MUSIC) || "rising";
+if (bgmChoice !== "off" && !MUSIC_TRACKS[bgmChoice]) bgmChoice = "rising";
+let bgmLast = bgmChoice === "off" ? "rising" : bgmChoice;
+let bgm = null;
+let bgmFadeTimer = 0;
+let bgmPreviewTimer = 0;
+
+function bgmEl() {
+  if (!bgm) {
+    bgm = new Audio();
+    bgm.loop = true;
+    bgm.preload = "auto";
+    bgm.volume = 0;
+    // 让"加速"同时升调，更像揭晓前的紧绷感（不支持的浏览器会忽略这几个属性）
+    try {
+      bgm.preservesPitch = false;
+      bgm.mozPreservesPitch = false;
+      bgm.webkitPreservesPitch = false;
+    } catch (e) { /* 忽略 */ }
+  }
+  return bgm;
+}
+
+function bgmLoad(trackKey) {
+  const a = bgmEl();
+  const url = new URL(MUSIC_TRACKS[trackKey].src, location.href).href;
+  if (a.src !== url) {
+    a.src = url;
+    a.load();
+  }
+  return a;
+}
+
+/* 音量渐变；target 为 0 时可选是否顺带暂停 */
+function bgmFade(target, ms, pauseAtEnd) {
+  const a = bgmEl();
+  clearInterval(bgmFadeTimer);
+  const from = a.volume;
+  if (ms <= 0) {
+    a.volume = target;
+    if (!target && pauseAtEnd) a.pause();
+    return;
+  }
+  const t0 = performance.now();
+  bgmFadeTimer = setInterval(() => {
+    const k = Math.min(1, (performance.now() - t0) / ms);
+    a.volume = Math.max(0, Math.min(1, from + (target - from) * k));
+    if (k >= 1) {
+      clearInterval(bgmFadeTimer);
+      if (!target && pauseAtEnd) a.pause();
+    }
+  }, 16);
+}
+
+/* 开始点名时调用：必须由点击事件同步触发，否则会被浏览器的自动播放策略拦下 */
+function bgmPlay() {
+  if (bgmChoice === "off") return;
+  clearTimeout(bgmPreviewTimer);
+  const a = bgmLoad(bgmChoice);
+  try {
+    a.pause();
+    a.currentTime = 0;
+    a.playbackRate = 1;
+    a.volume = 0;
+    const p = a.play();
+    if (p && p.catch) p.catch(() => { /* 被拦就静默降级，不影响点名 */ });
+  } catch (e) { return; }
+  bgmFade(MUSIC_VOL, 280, false);
+}
+
+/* 点「停止点名」后、揭晓前的约 1 秒里逐渐升调升速 */
+function bgmAccelerate() {
+  if (bgmChoice === "off" || !bgm || bgm.paused) return;
+  const a = bgm;
+  const t0 = performance.now();
+  const step = () => {
+    const k = Math.min(1, (performance.now() - t0) / 900);
+    a.playbackRate = 1 + 0.18 * k;
+    if (k < 1 && !a.paused) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function bgmStop(ms) {
+  if (!bgm || bgm.paused) return;
+  bgm.playbackRate = 1;
+  bgmFade(0, ms == null ? 240 : ms, true);
+}
+
+/* 换曲时试听 2.4 秒 */
+function bgmPreview() {
+  if (bgmChoice === "off") { bgmStop(120); return; }
+  const a = bgmLoad(bgmChoice);
+  try {
+    a.pause();
+    a.currentTime = 0;
+    a.playbackRate = 1;
+    a.volume = 0;
+    const p = a.play();
+    if (p && p.catch) p.catch(() => {});
+  } catch (e) { return; }
+  bgmFade(MUSIC_VOL, 240, false);
+  clearTimeout(bgmPreviewTimer);
+  bgmPreviewTimer = setTimeout(() => bgmStop(420), 2400);
+}
+
+function bgmSyncUI() {
+  const sel = $("music-track");
+  if (sel && sel.value !== bgmChoice) sel.value = bgmChoice;
+  const btn = $("btn-music");
+  if (!btn) return;
+  const on = bgmChoice !== "off";
+  btn.classList.toggle("off", !on);
+  btn.setAttribute("aria-pressed", on ? "true" : "false");
+  btn.title = on ? "点名音乐：开（点击静音）" : "点名音乐：已静音（点击开启）";
+  const label = $("music-state");
+  if (label) label.textContent = on ? "音乐" : "静音";
+}
+
+/* 下拉框选曲 */
+const musicSel = $("music-track");
+if (musicSel) {
+  musicSel.value = bgmChoice;
+  musicSel.addEventListener("change", () => {
+    bgmChoice = musicSel.value;
+    if (bgmChoice !== "off") bgmLast = bgmChoice;
+    localStorage.setItem(LS_MUSIC, bgmChoice);
+    bgmSyncUI();
+    if (rolling) {
+      bgmStop(120);
+      setTimeout(() => { if (rolling) bgmPlay(); }, 150);
+    } else {
+      bgmPreview();
+    }
+  });
+}
+
+/* 舞台右上角快捷开关（全屏时也能一键静音） */
+const musicBtn = $("btn-music");
+if (musicBtn) {
+  musicBtn.addEventListener("click", () => {
+    if (bgmChoice === "off") {
+      bgmChoice = bgmLast || "rising";
+      localStorage.setItem(LS_MUSIC, bgmChoice);
+      bgmSyncUI();
+      if (rolling) bgmPlay(); else bgmPreview();
+    } else {
+      bgmLast = bgmChoice;
+      bgmChoice = "off";
+      localStorage.setItem(LS_MUSIC, bgmChoice);
+      bgmSyncUI();
+      bgmStop(200);
+    }
+  });
+}
+bgmSyncUI();
+
+/* 空闲时悄悄预加载当前曲目，避免开始点名时才下载造成卡顿 */
+window.addEventListener("load", () => {
+  if (bgmChoice === "off") return;
+  setTimeout(() => { try { bgmLoad(bgmChoice); } catch (e) { /* 忽略 */ } }, 1500);
+});
+
 /* ---------- 开始 / 停止 按钮状态切换 ---------- */
 function setDrawButton(state) {
   const btn = $("btn-draw");
@@ -714,6 +890,7 @@ $("btn-draw").addEventListener("click", () => {
     });
     setDrawButton("rolling");
     rollingSpin();
+    bgmPlay();          // 与点击同一手势内触发，保证不被自动播放策略拦截
     return;
   }
 
@@ -722,11 +899,12 @@ $("btn-draw").addEventListener("click", () => {
   rolling = false;
   stopSpin();
   setDrawButton("idle");
+  bgmAccelerate();          // 定位的这 1 秒里升调，把紧张感顶到揭晓那一刻
 
   const p = pool();
   const count = Math.min(parseInt($("draw-count").value, 10), p.length);
   const picked = shuffle(p).slice(0, count).map(s => s.name);
-  if (!picked.length) { idleSpin(); toast("抽取池已空"); return; }
+  if (!picked.length) { idleSpin(); bgmStop(120); toast("抽取池已空"); return; }
 
   $("btn-draw").disabled = true;
   $("stage-hint").classList.add("hidden");
@@ -735,6 +913,7 @@ $("btn-draw").addEventListener("click", () => {
     // 所有被抽中的名字都突出显示，横向排开；未抽中的淡出
     revealPicked(picked);
     fireShockwave();
+    bgmStop(180);       // 与冲击波同步骤停，形成"定格"感
     state.drawn.push(...picked);
     state.history.unshift(`${new Date().toLocaleTimeString()} → ${picked.join("、")}`);
     if (state.history.length > 20) state.history.length = 20;

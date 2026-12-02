@@ -257,19 +257,34 @@ textarea {
   animation: hint-glow 2.2s ease-in-out infinite;
 }
 @keyframes hint-glow { 0%,100% { opacity: 0.75; } 50% { opacity: 1; } }
-.stage-expand {
+/* 舞台右上角工具组：点名音乐开关 + 全屏切换 */
+.stage-tools {
   position: absolute; top: 12px; right: 14px; z-index: 7;
-  font-size: 13px; padding: 6px 12px;
-  background: rgba(8,32,52,0.72); color: #9ff2ff; border: 1px solid rgba(0,229,255,0.4);
+  display: flex; align-items: center; gap: 8px;
 }
-.stage-expand:hover { background: rgba(0,229,255,0.2); }
+.stage-tool {
+  font: inherit; font-size: 13px; line-height: 1;
+  padding: 7px 13px;
+  display: inline-flex; align-items: center; gap: 6px;
+  border-radius: 999px; cursor: pointer;
+  background: rgba(8,32,52,0.72); color: #9ff2ff;
+  border: 1px solid rgba(0,229,255,0.4);
+  transition: background .2s, color .2s, border-color .2s;
+}
+.stage-tool:hover { background: rgba(0,229,255,0.2); }
+.stage-tool:focus-visible { outline: 2px solid rgba(0,229,255,.7); outline-offset: 2px; }
+.stage-tool .ic-off { display: none; }
+.stage-tool.off { color: #7e97a8; border-color: rgba(120,160,180,.32); background: rgba(8,32,52,.55); }
+.stage-tool.off .ic-on { display: none; }
+.stage-tool.off .ic-off { display: block; }
 /* 全屏模式：舞台铺满视口，球体窗口跟着占满 */
 .draw-stage.fullscreen {
   position: fixed; inset: 0; z-index: 80;
   min-height: 100vh; height: 100vh;
   margin: 0; border-radius: 0;
 }
-.draw-stage.fullscreen .stage-expand { top: 18px; right: 22px; }
+.draw-stage.fullscreen .stage-tools { top: 18px; right: 22px; }
+.draw-stage.fullscreen .stage-tool { font-size: 15px; padding: 9px 16px; }
 .draw-stage.fullscreen .sphere-name { font-size: 22px; padding: 7px 18px; }
 .draw-stage.fullscreen .sphere-name.chosen { font-size: 30px; padding: 12px 34px; }
 .draw-stage.fullscreen .sphere-ball.multi-picked .sphere-name.chosen { font-size: 22px; padding: 10px 22px; }

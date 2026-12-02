@@ -138,6 +138,31 @@ node tools/gen-icons.mjs
 | `icon-192.png` / `icon-512.png` | PWA / Android 主屏（`site.webmanifest`） |
 | `og-image.png` | 社交平台与导航站分享缩略图（1200×630） |
 
+## 八、点名音乐
+
+点名时播放的背景音乐放在 `audio/` 目录，与站点同域加载（不走外链，避免跨境 CDN 慢或失效）。
+
+| 文件 | 曲目 | 时长 |
+| --- | --- | --- |
+| `roll-rising-game.mp3` | 紧张推进 | 20 秒 |
+| `roll-electro-sketch.mp3` | 电子脉冲 | 20 秒 |
+| `roll-fluffing-duck.mp3` | 轻快跳跃 | 20 秒 |
+
+- 曲目作者 **Kevin MacLeod (incompetech.com)**，授权 **CC BY 4.0**。落地页页脚与「名单管理」页底部已署名，
+  **替换曲子时请保留署名，或换成同样免署名的音源**（CC BY 要求署名，不能删）。
+- 原曲是 320kbps 完整版（数 MB），用 `tools/trim-mp3.mjs` 按帧边界截成 20 秒，体积压到约 780KB：
+
+  ```bash
+  node tools/trim-mp3.mjs 原曲.mp3 audio/roll-rising-game.mp3 20
+  ```
+
+  该脚本纯 Node 实现（无需 ffmpeg），截完会自动回读做帧链校验，确保没有半帧导致的爆音。
+- 换曲只需两步：截好放进 `audio/`，改 `app.js` 顶部的 `MUSIC_TRACKS` 映射。
+- 播放策略：点「开始点名」时渐入并循环 → 点「停止点名」后升调加速约 1 秒 → 揭晓瞬间随冲击波骤停。
+- 选曲与开关记在浏览器 `localStorage`（键 `classroom-picker-music`），不跨设备同步；
+  舞台右上角的音符按钮可在全屏投影时一键静音。
+- 浏览器要求音频由用户手势触发，因此只有点「开始点名」才会出声；若被策略拦截会静默降级，不影响点名功能。
+
 ## 数据说明
 
 - 密码使用 PBKDF2-SHA256（10 万次迭代）加盐哈希存储，比较时用常量时间算法；

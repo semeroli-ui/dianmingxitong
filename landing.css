@@ -769,6 +769,22 @@ main {
 .footer-links a { transition: color 0.2s; }
 .footer-links a:hover { color: var(--cyan); }
 
+.footer-credit {
+  width: 100%;
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-3);
+  opacity: 0.85;
+}
+.footer-credit a {
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-color: rgba(120, 200, 230, 0.4);
+}
+.footer-credit a:hover { color: var(--cyan); }
+
 /* ---------- 进场动画 ---------- */
 .reveal {
   opacity: 0;
