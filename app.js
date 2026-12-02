@@ -161,6 +161,25 @@ $("btn-logout").addEventListener("click", async () => {
   location.reload();
 });
 
+/* 管理后台入口：仅管理员可见 */
+const btnAdmin = $("btn-admin");
+if (btnAdmin) btnAdmin.addEventListener("click", () => { location.href = "admin.html"; });
+
+async function checkAdmin() {
+  if (!btnAdmin) return;
+  try {
+    const me = await api("me");
+    if (me && me.is_admin) {
+      btnAdmin.classList.remove("hidden");
+      $("teacher-name").textContent = session.username + " · 管理员";
+    } else {
+      btnAdmin.classList.add("hidden");
+    }
+  } catch (e) {
+    btnAdmin.classList.add("hidden");
+  }
+}
+
 /* =====================================================
  * 模式切换与班级管理
  * ===================================================== */
@@ -170,6 +189,7 @@ async function enterCloudMode() {
   $("header-user").classList.remove("hidden");
   $("teacher-name").textContent = session.username;
   $("mode-banner").classList.add("hidden");
+  await checkAdmin();
   await refreshClasses();
 }
 

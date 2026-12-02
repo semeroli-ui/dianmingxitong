@@ -2,15 +2,25 @@
 
 技术栈：Cloudflare Pages（静态前端 + Pages Functions API）+ D1 数据库。
 
+## 页面结构
+
+| 路径 | 作用 | 说明 |
+| --- | --- | --- |
+| `/`（`index.html`） | 落地页 | 产品介绍，导航站收录、分享用的对外门面，含完整 SEO / OG 标签 |
+| `/app.html` | 点名系统 | 实际使用的主界面（点名 / 分组 / 积分 / 名单） |
+| `/admin.html` | 管理后台 | 仅管理员可见，查看 / 编辑 / 删除注册用户 |
+| `/api/*` | 接口 | `functions/api/[[route]].js` catch-all |
+
 ## 一、创建 D1 数据库并初始化表
 
 在 Cloudflare 控制台：**Workers & Pages → D1 → Create Database**，名称填 `dianming`。
 创建后在数据库页面选择 **Console**，粘贴 `schema.sql` 的全部内容并执行。
 
-> **存量数据库升级（重要）**：本次安全加固新增了 `login_attempts` 限流表。
-> 已经在线上运行的数据库**必须**在 Console 再执行一次下面这段 SQL，否则登录/注册接口会报 500：
+> **存量数据库升级（重要）**：每次新增字段/表都要在 Console 手动补一次。
+> 已经在线上运行的数据库**必须**在 Console 执行下面两段 SQL，否则对应功能会报 500 或 400：
 >
 > ```sql
+> -- v2：登录/注册限流表
 > CREATE TABLE IF NOT EXISTS login_attempts (
 >   key TEXT PRIMARY KEY,
 >   failures INTEGER NOT NULL DEFAULT 0,
@@ -18,10 +28,17 @@
 >   window_start INTEGER NOT NULL DEFAULT 0,
 >   updated_at INTEGER NOT NULL DEFAULT (unixepoch())
 > );
+>
+> -- v3：管理员角色（管理后台依赖此字段）
+> ALTER TABLE teachers ADD COLUMN role TEXT NOT NULL DEFAULT 'teacher';
 > ```
 >
-> 全部建表语句都是 `IF NOT EXISTS`，所以直接重跑整个 `schema.sql` 也安全，不会丢失已有数据。
-> 执行完再部署新代码。顺序：**先建表 → 后部署**，不要反过来。
+> `CREATE TABLE IF NOT EXISTS` 与 `ALTER TABLE ADD COLUMN` 都可以重复执行（重复 ALTER 会报
+> "duplicate column name"，忽略即可）。
+> 顺序：**先升级数据库 → 后部署代码**，不要反过来。
+>
+> 即使忘了执行 ALTER，接口也不会挂：后端会自动降级为旧查询，只是管理后台无法授予角色，
+> 此时管理员改为用下面的环境变量方式指定。
 
 ## 二、创建 Pages 项目并连接 GitHub
 
@@ -40,15 +57,40 @@ Pages 项目 → **Settings → Bindings → Add**：
 - D1 database：选择 `dianming`
 保存后**重新部署**一次（Deployments → 最新部署 → Retry deployment）使绑定生效。
 
-## 四、使用
+## 四、设置管理员（二选一）
 
-1. 打开 Pages 分配的 `https://<项目名>.pages.dev`；
+### 方式 A：数据库标记（推荐）
+
+执行完 `ALTER TABLE` 后，在 D1 Console 把某个账号设为管理员：
+
+```sql
+UPDATE teachers SET role = 'admin' WHERE username = '你的用户名';
+```
+
+之后该账号登录课堂助手，顶栏会出现「管理后台」按钮，点进去即可管理全部注册用户。
+也可以进入后台后，通过「编辑 → 角色」把其他教师提升为管理员。
+
+### 方式 B：环境变量（不改库）
+
+Pages 项目 → **Settings → Environment variables** 添加：
+
+- 变量名：`ADMIN_USERNAME`
+- 值：你的用户名
+
+添加后需要**重新部署**才生效。此方式下，用户名与它一致的账号即拥有管理员权限。
+
+> 两种方式可同时使用。后台会有提示区分是否为数据库 `role` 字段模式。
+> 安全约束：不能删除当前登录账号、不能取消自己的管理员权限、至少保留一位管理员。
+
+## 五、使用
+
+1. 打开 Pages 分配的 `https://<项目名>.pages.dev`（落地页），点「进入系统」；
 2. 注册教师账号（用户名 + 至少 6 位密码）；
 3. 创建班级（可创建 6 个班），在「名单管理」为每个班导入名单（支持从 Excel 复制粘贴）；
 4. 顶部下拉框切换当前班级，点名 / 分组 / 积分均只针对当前班级；
 5. 换电脑登录同一账号即可看到全部班级数据。
 
-## 五、本地开发与调试
+## 六、本地开发与调试
 
 ```bash
 npx wrangler d1 execute dianming --local --file=schema.sql   # 初始化本地 D1
@@ -56,13 +98,33 @@ npx wrangler pages dev .                                      # 启动本地服�
 # 打开 http://localhost:8788
 ```
 
-不带后端直接打开 index.html 会进入"离线演示模式"，数据仅存本机浏览器。
+不带后端直接打开 `app.html` 会进入"离线演示模式"，数据仅存本机浏览器。
+
+## 七、站点图标
+
+图标用纯 Node 脚本生成（无第三方依赖），改配色或形状后重跑即可：
+
+```bash
+node tools/gen-icons.mjs
+```
+
+产出文件（均放在项目根，被所有页面 `<link>` 引用）：
+
+| 文件 | 用途 |
+| --- | --- |
+| `favicon.ico` | 含 16/32/48 多尺寸，浏览器地址栏、书签、历史记录 |
+| `favicon.svg` | 现代浏览器优先使用，高清自适应 |
+| `favicon-16.png` / `favicon-32.png` / `favicon-48.png` | 各尺寸回退 |
+| `apple-touch-icon.png` | iOS 添加到桌面 |
+| `icon-192.png` / `icon-512.png` | PWA / Android 主屏（`site.webmanifest`） |
+| `og-image.png` | 社交平台与导航站分享缩略图（1200×630） |
 
 ## 数据说明
 
 - 密码使用 PBKDF2-SHA256（10 万次迭代）加盐哈希存储，比较时用常量时间算法；
 - 登录会话有效期 **7 天**，登录成功时会顺手清理过期会话；
 - 登录连续失败 5 次锁定 15 分钟，注册同一 IP 每小时最多 10 次；
+- 管理员重置某人密码后，该账号其它设备上的会话会立即失效；
 - 点名记录（"点名记录"列表）保存在浏览器本地，不跨设备同步；
 - 姓名最多 20 字、单次导入最多 200 人、班级名最多 30 字；
-- 所有用户输入的姓名在页面渲染时都走 `textContent`，不会当作 HTML 执行。
+- 所有用户输入的姓名/用户名在页面渲染时都走 `textContent`，不会当作 HTML 执行。

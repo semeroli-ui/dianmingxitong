@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>管理后台 · 课堂助手</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#060f1e">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<canvas id="bg-stars" class="bg-stars" aria-hidden="true"></canvas>
+<div class="bg-nebula" aria-hidden="true"></div>
+<div class="bg-vignette" aria-hidden="true"></div>
+
+<header class="admin-bar">
+  <a class="brand" href="/">
+    <span class="brand-mark" aria-hidden="true"><span class="brand-core"></span><span class="brand-ring"></span></span>
+    <span class="brand-text">课堂助手</span>
+    <span class="brand-sep">/</span>
+    <span class="brand-page">管理后台</span>
+  </a>
+  <div class="bar-right">
+    <span id="whoami" class="whoami hidden"></span>
+    <a class="btn-line" href="app.html">返回课堂</a>
+    <button id="btn-logout" class="btn-line danger hidden" type="button">退出登录</button>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <!-- 未登录 / 无权限 -->
+  <section id="gate" class="gate hidden">
+    <div class="gate-card">
+      <h1 id="gate-title">需要管理员权限</h1>
+      <p id="gate-text" class="muted">请先用管理员账号登录课堂助手，再回到本页。</p>
+      <div class="gate-actions">
+        <a class="btn-primary" href="app.html">去登录</a>
+        <button id="btn-retry" class="btn-line" type="button">我已登录，重新检测</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 管理面板 -->
+  <section id="panel" class="hidden">
+    <div class="page-head">
+      <div>
+        <h1>用户管理</h1>
+        <p class="muted">查看、编辑、删除已注册的教师账号。删除会同时清除该账号下的全部班级与学生。</p>
+      </div>
+      <button id="btn-refresh" class="btn-line" type="button">刷新数据</button>
+    </div>
+
+    <div class="stat-row">
+      <div class="stat">
+        <span class="stat-label">注册用户</span>
+        <strong id="stat-users">—</strong>
+      </div>
+      <div class="stat">
+        <span class="stat-label">班级总数</span>
+        <strong id="stat-classes">—</strong>
+      </div>
+      <div class="stat">
+        <span class="stat-label">学生总数</span>
+        <strong id="stat-students">—</strong>
+      </div>
+      <div class="stat stat-hint" id="stat-hint">
+        <span class="stat-label">提示</span>
+        <strong class="stat-small" id="stat-hint-text">—</strong>
+      </div>
+    </div>
+
+    <div class="table-card">
+      <div class="table-tools">
+        <input id="search" class="search" type="search" placeholder="搜索用户名…" autocomplete="off">
+        <span id="count-label" class="muted"></span>
+      </div>
+
+      <div class="table-scroll">
+        <table class="user-table">
+          <thead>
+            <tr>
+              <th class="col-id">ID</th>
+              <th>用户名</th>
+              <th class="col-role">角色</th>
+              <th class="col-date">注册时间</th>
+              <th class="col-num">班级</th>
+              <th class="col-num">学生</th>
+              <th class="col-ops">操作</th>
+            </tr>
+          </thead>
+          <tbody id="user-rows"></tbody>
+        </table>
+      </div>
+
+      <div id="empty-hint" class="empty hidden">暂无匹配的用户</div>
+    </div>
+  </section>
+</main>
+
+<!-- 编辑用户 -->
+<div id="edit-mask" class="mask hidden">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="edit-title">
+    <h2 id="edit-title">编辑用户</h2>
+    <p class="modal-sub muted" id="edit-sub"></p>
+
+    <label class="field">
+      <span>用户名</span>
+      <input id="edit-username" type="text" maxlength="30" autocomplete="off">
+    </label>
+
+    <label class="field">
+      <span>重置密码</span>
+      <input id="edit-password" type="password" placeholder="留空表示不修改（至少 6 位）" autocomplete="new-password">
+    </label>
+
+    <label class="field" id="role-field">
+      <span>角色</span>
+      <select id="edit-role">
+        <option value="teacher">普通教师</option>
+        <option value="admin">管理员</option>
+      </select>
+    </label>
+
+    <p id="edit-msg" class="modal-msg"></p>
+
+    <div class="modal-actions">
+      <button id="edit-cancel" class="btn-line" type="button">取消</button>
+      <button id="edit-save" class="btn-primary" type="button">保存修改</button>
+    </div>
+  </div>
+</div>
+
+<!-- 删除确认 -->
+<div id="del-mask" class="mask hidden">
+  <div class="modal modal-danger" role="dialog" aria-modal="true" aria-labelledby="del-title">
+    <h2 id="del-title">确认删除该用户？</h2>
+    <p class="modal-sub" id="del-sub"></p>
+    <p class="warn-box">
+      此操作不可撤销：该账号下的所有班级、学生名单与积分都会被一并删除，已登录的会话也会立即失效。
+    </p>
+    <p id="del-msg" class="modal-msg"></p>
+    <div class="modal-actions">
+      <button id="del-cancel" class="btn-line" type="button">取消</button>
+      <button id="del-confirm" class="btn-danger" type="button">确认删除</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="admin.js"></script>
+</body>
+</html>

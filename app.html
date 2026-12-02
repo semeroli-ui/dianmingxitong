@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>课堂助手 · 随机点名</title>
+<meta name="description" content="3D 姓名球体随机点名、一键分组、课堂积分，登录后云端同步班级名单。">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<meta name="theme-color" content="#060f1e">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-row">
+    <h1>课堂助手</h1>
+    <div id="header-user" class="header-user hidden">
+      <select id="class-select" title="选择班级"></select>
+      <button id="btn-new-class" class="btn ghost small">新建班级</button>
+      <span id="teacher-name" class="muted"></span>
+      <button id="btn-admin" class="btn ghost small hidden" type="button">管理后台</button>
+      <button id="btn-logout" class="btn ghost small">退出登录</button>
+    </div>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="picker" role="tab">随机点名</button>
+    <button class="tab" data-tab="grouping" role="tab">随机分组</button>
+    <button class="tab" data-tab="points" role="tab">课堂积分</button>
+    <button class="tab" data-tab="roster" role="tab">名单管理</button>
+  </nav>
+  <div id="mode-banner" class="mode-banner hidden"></div>
+</header>
+
+<!-- 登录/注册遮罩 -->
+<div id="auth-overlay" class="auth-overlay hidden">
+  <div class="auth-card">
+    <h2>课堂助手</h2>
+    <p class="muted">登录后可跨设备保存班级名单与积分</p>
+    <input type="text" id="auth-username" class="text-input wide" placeholder="用户名" autocomplete="username">
+    <input type="password" id="auth-password" class="text-input wide" placeholder="密码（至少 6 位）" autocomplete="current-password">
+    <div class="auth-actions">
+      <button id="btn-login" class="btn primary">登录</button>
+      <button id="btn-register" class="btn ghost">注册新教师</button>
+    </div>
+    <p id="auth-msg" class="auth-msg"></p>
+    <button id="btn-offline" class="link-btn">暂不登录，先离线体验</button>
+  </div>
+</div>
+
+<main>
+  <!-- 点名 -->
+  <section id="tab-picker" class="panel active" role="tabpanel">
+    <div class="card draw-card">
+      <div class="controls">
+        <label>抽取人数
+          <select id="draw-count">
+            <option value="1" selected>1 人</option>
+            <option value="2">2 人</option>
+            <option value="3">3 人</option>
+            <option value="4">4 人</option>
+            <option value="5">5 人</option>
+          </select>
+        </label>
+        <label class="switch-label">
+          <input type="checkbox" id="no-repeat" checked>
+          不重复抽取（抽完全班自动重置）
+        </label>
+        <button id="btn-reset-pool" class="btn ghost small">重置抽取池</button>
+      </div>
+      <div id="draw-stage" class="draw-stage">
+        <!-- 深空背景层 -->
+        <canvas id="starfield" class="starfield"></canvas>
+        <div class="nebula nebula-a"></div>
+        <div class="nebula nebula-b"></div>
+        <div class="grid-floor"></div>
+        <!-- 能量核心与轨道环 -->
+        <div class="energy-core" aria-hidden="true">
+          <div class="core-halo"></div>
+          <div class="core-ring ring-1"></div>
+          <div class="core-ring ring-2"></div>
+          <div class="core-ring ring-3"></div>
+          <div class="core-orb"></div>
+          <div class="core-spark"></div>
+        </div>
+        <div id="shockwave" class="shockwave" aria-hidden="true">
+          <div class="shock-ring ring-a"></div>
+          <div class="shock-ring ring-b"></div>
+          <div class="shock-ring ring-c"></div>
+          <div class="shock-flash"></div>
+          <div class="shock-rays"></div>
+        </div>
+        <div class="scanline" aria-hidden="true"></div>
+        <!-- 姓名球 -->
+        <div id="sphere-viewport" class="sphere-viewport">
+          <div id="sphere-ball" class="sphere-ball"></div>
+        </div>
+        <div id="stage-hint" class="stage-hint">点击下方按钮开始点名</div>
+        <button id="btn-expand" class="btn ghost small stage-expand" type="button">放大到全屏</button>
+      </div>
+      <div id="draw-result" class="draw-result hidden"></div>
+      <button id="btn-draw" class="btn primary big" type="button">开始点名</button>
+      <p id="pool-info" class="muted">待抽池：0 人</p>
+      <div id="quick-points" class="quick-points hidden"></div>
+      <div class="history">
+        <div class="history-head">
+          <h3>点名记录</h3>
+          <div class="history-actions">
+            <button id="btn-history-toggle" class="link-btn hidden" type="button">展开全部记录</button>
+            <button id="btn-history-clear" class="link-btn hidden" type="button">清空记录</button>
+          </div>
+        </div>
+        <ul id="draw-history" class="history-list"></ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 分组 -->
+  <section id="tab-grouping" class="panel" role="tabpanel">
+    <div class="card">
+      <div class="controls">
+        <label>模式
+          <select id="group-mode">
+            <option value="by-count" selected>按组数分</option>
+            <option value="by-size">按每组人数</option>
+          </select>
+        </label>
+        <label id="group-num-label">组数
+          <input type="number" id="group-num" min="2" max="20" value="4">
+        </label>
+        <button id="btn-group" class="btn primary">开始分组</button>
+        <button id="btn-copy-groups" class="btn ghost hidden">复制分组结果</button>
+      </div>
+      <div id="group-result" class="group-result empty-hint">导入名单后即可随机分组</div>
+    </div>
+  </section>
+
+  <!-- 积分 -->
+  <section id="tab-points" class="panel" role="tabpanel">
+    <div class="card">
+      <div class="controls">
+        <h3 style="margin:0">积分排行榜</h3>
+        <button id="btn-reset-points" class="btn danger small">重置全部积分</button>
+      </div>
+      <div id="leaderboard" class="leaderboard empty-hint">暂无数据，请先导入名单</div>
+    </div>
+  </section>
+
+  <!-- 名单 -->
+  <section id="tab-roster" class="panel" role="tabpanel">
+    <div class="card">
+      <h3>批量导入</h3>
+      <p class="muted">在文本框中粘贴名单，每行一个姓名，支持从 Excel 直接复制粘贴。</p>
+      <textarea id="roster-input" rows="8" placeholder="张三&#10;李四&#10;王五"></textarea>
+      <div class="controls">
+        <button id="btn-import" class="btn primary">导入名单</button>
+        <button id="btn-add" class="btn ghost">添加单个姓名</button>
+        <input type="text" id="single-name" placeholder="输入姓名" class="text-input">
+        <button id="btn-clear-roster" class="btn danger small">清空名单</button>
+      </div>
+      <h3>当前名单（<span id="roster-count">0</span> 人）</h3>
+      <div id="roster-list" class="roster-list empty-hint">名单为空</div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>

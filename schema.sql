@@ -4,6 +4,8 @@ CREATE TABLE IF NOT EXISTS teachers (
   username TEXT NOT NULL UNIQUE,
   pass_hash TEXT NOT NULL,
   salt TEXT NOT NULL,
+  -- 'teacher' 普通教师 / 'admin' 管理员（可进入管理后台管理用户）
+  role TEXT NOT NULL DEFAULT 'teacher',
   created_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
