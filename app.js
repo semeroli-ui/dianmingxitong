@@ -363,33 +363,67 @@ function renderPoolInfo() {
 let historyExpanded = false;
 function renderHistory() {
   const ul = $("draw-history");
-  const btn = $("btn-history-toggle");
+  const toggleBtn = $("btn-history-toggle");
+  const clearBtn = $("btn-history-clear");
   ul.innerHTML = "";
   if (!state.history.length) {
     const li = document.createElement("li");
     li.textContent = "暂无记录";
     ul.appendChild(li);
-    btn.classList.add("hidden");
+    toggleBtn.classList.add("hidden");
+    clearBtn.classList.add("hidden");
     return;
   }
-  const shown = historyExpanded ? state.history : state.history.slice(0, 1);
-  shown.forEach(h => {
+  // history 用 unshift 存最新在前；展开时显示全部，否则只显示第一条
+  const shownIdx = historyExpanded
+    ? state.history.map((_, i) => i)
+    : [0];
+  shownIdx.forEach(idx => {
+    const h = state.history[idx];
     const li = document.createElement("li");
-    li.textContent = h;
+    const text = document.createElement("span");
+    text.className = "history-text";
+    text.textContent = h;
+    const del = document.createElement("button");
+    del.className = "history-del";
+    del.type = "button";
+    del.textContent = "×";
+    del.title = "删除这条记录";
+    del.setAttribute("aria-label", "删除这条记录");
+    del.addEventListener("click", () => deleteHistory(idx));
+    li.append(text, del);
     ul.appendChild(li);
   });
   if (state.history.length > 1) {
-    btn.classList.remove("hidden");
-    btn.textContent = historyExpanded
+    toggleBtn.classList.remove("hidden");
+    toggleBtn.textContent = historyExpanded
       ? `收起记录（共 ${state.history.length} 条）`
       : `展开全部记录（共 ${state.history.length} 条）`;
   } else {
-    btn.classList.add("hidden");
+    toggleBtn.classList.add("hidden");
   }
+  clearBtn.classList.remove("hidden");
+  clearBtn.textContent = `清空记录（${state.history.length}）`;
+}
+function deleteHistory(idx) {
+  if (idx < 0 || idx >= state.history.length) return;
+  state.history.splice(idx, 1);
+  saveLocal();
+  renderHistory();
+  toast("已删除该条记录");
 }
 $("btn-history-toggle").addEventListener("click", () => {
   historyExpanded = !historyExpanded;
   renderHistory();
+});
+$("btn-history-clear").addEventListener("click", () => {
+  if (!state.history.length) return;
+  if (!confirm(`确定清空全部 ${state.history.length} 条点名记录吗？此操作不可恢复。`)) return;
+  state.history = [];
+  historyExpanded = false;
+  saveLocal();
+  renderHistory();
+  toast("点名记录已清空");
 });
 
 const TILT_X = -14;            // 整体俯视角

@@ -165,9 +165,21 @@ body.stage-fullscreen #pool-info {
 .quick-points { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-bottom: 16px; }
 .history { margin-top: 20px; }
 .history-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.history-actions { display: flex; gap: 14px; }
 .history-list { list-style: none; color: var(--muted); font-size: 14px; }
-.history-list li { padding: 6px 4px; border-bottom: 1px dashed #d8e6e4; }
+.history-list li {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 6px 4px; border-bottom: 1px dashed #d8e6e4;
+}
 .history-list li:first-child { color: var(--text); font-weight: 600; }
+.history-text { flex: 1; }
+.history-del {
+  flex: none; border: none; background: none; cursor: pointer;
+  color: var(--muted); font-size: 17px; line-height: 1;
+  padding: 2px 8px; border-radius: 6px;
+}
+.history-del:hover { background: #fdecea; color: var(--danger); }
+#btn-history-clear { color: var(--danger); }
 .group-result { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 .group-result.empty-hint, .leaderboard.empty-hint, .roster-list.empty-hint {
   display: block; color: var(--muted); text-align: center; padding: 30px 0;
